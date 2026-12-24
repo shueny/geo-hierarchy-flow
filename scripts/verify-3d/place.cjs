@@ -76,7 +76,7 @@ const drag = async (from, to, release = true) => {
   const map = await page.locator(".globe canvas").boundingBox();
   const spot = { x: map.x + map.width * 0.3, y: map.y + map.height * 0.45 };
   await drag(await middle(card("桃園機房").locator(".place-card__title")), spot, false);
-  await check("[2D] a label under the pointer names the place while dragging", await until(async () => (await page.locator(".place-ghost").innerText()).includes("桃園機房")));
+  await check("[2D] only the pin follows the pointer, without a text box", await until(() => page.locator(".place-ghost .pushpin").isVisible()) && (await page.locator(".place-ghost").innerText()).trim() === "");
   await shot("dragging-2d");
   await page.mouse.up();
   await until(async () => (await saved()).TYN1);
@@ -127,7 +127,6 @@ const drag = async (from, to, release = true) => {
   const hualien = page.locator(".region-label", { hasText: /^花蓮縣$/ });
   const drop = await middle(hualien);
   await drag(await middle(card("桃園機房").locator(".place-card__title")), drop, false);
-  await check("[regions] the region under the pointer is named", await until(async () => (await page.locator(".place-ghost").innerText()).includes("花蓮縣")), (await page.locator(".place-ghost").innerText()).replace(/\n/g, " "));
   await check("[regions] and tinted", await until(async () => (await page.locator(".region-label.is-active").allInnerTexts()).join() === "花蓮縣"));
   await shot("dragging-region");
   await page.mouse.up();

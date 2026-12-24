@@ -279,7 +279,6 @@ p { margin: 2px 0 0; }
 /* the needle's end is the drop point (TIP in PlacementLayout.jsx) */
 .place-ghost { position: fixed; z-index: 100; top: 0; left: 0; pointer-events: none; }
 .place-ghost .pushpin { position: absolute; left: -3px; top: -29px; filter: drop-shadow(0 2px 3px rgba(16, 24, 40, 0.35)); }
-.place-ghost span { position: absolute; left: 14px; top: 10px; display: grid; padding: 6px 10px; border-radius: 8px; background: #1d2433; color: #fff; font-size: 12px; white-space: nowrap; }
 .place-ghost.is-off { opacity: 0.6; }
 @media (max-width: 900px) { .grid-d { grid-template-columns: 1fr; } .place-list { height: auto; max-height: 320px; } .place-map { height: 420px; } }
 

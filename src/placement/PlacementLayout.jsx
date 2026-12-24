@@ -87,7 +87,6 @@ const PlacementLayout = ({ store }) => {
   });
   const over = drag?.point && maps ? placeAt(maps, drag.point.lng, drag.point.lat) : null;
   const targetId = over?.regions[0]?.id;
-  const dragged = drag && sites.find((s) => s.id === drag.id);
 
   const open = (site) => {
     setSelectedId(site.id);
@@ -162,10 +161,6 @@ const PlacementLayout = ({ store }) => {
       {drag && (
         <div className={`place-ghost${drag.point ? "" : " is-off"}`} style={{ transform: `translate(${drag.x}px, ${drag.y}px)` }}>
           <PushPin />
-          <span>
-            <b>{pick(dragged.name)}</b>
-            {drag.point ? (maps ? spot(drag.point) : "") : t("place.offMap")}
-          </span>
         </div>
       )}
     </div>
