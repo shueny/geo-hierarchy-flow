@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { Raycaster, Vector3 } from "three";
 import { rayToLngLat, surfacePoint } from "../components/globeMath";
 import { parsePlacements } from "../placement/placements";
-import { ALL_SITES, COUNTRIES, UNPLACED_SITES } from "../data/sites";
+import { clusterPoints, labelSides } from "../markers/markerLayout";
+import { ALL_SITES, COUNTRIES, UNPLACED_SITES, spaceUsed } from "../data/sites";
 import { countryRegions, placeAt, pointInside, regionsAt, regionsInAddress, twTowns } from "../region/regionData";
 import { fitRegions, inRings, labelPoint } from "../region/regionMath";
 
@@ -83,5 +84,23 @@ describe("dropping a site", () => {
     expect(parsePlacements("{oops", ["A"])).toEqual({});
     expect(parsePlacements("null", ["A"])).toEqual({});
     expect(parsePlacements('{"A":{"lng":1,"lat":2},"B":{"lng":1,"lat":2},"C":{"lng":999,"lat":0}}', ["A", "C"])).toEqual({ A: { lng: 1, lat: 2 } });
+  });
+});
+
+describe("ring markers", () => {
+  const at = (id, countryId, x, y) => ({ site: { id, countryId }, x, y });
+  it("merges overlapping rings of one country only, and never the one being placed", () => {
+    const points = [at("a", "TW", 0, 0), at("b", "TW", 10, 0), at("c", "JP", 12, 0), at("d", "TW", 200, 0)];
+    expect(clusterPoints(points).map((c) => c.key)).toEqual(["a,b", "c", "d"]);
+    expect(clusterPoints(points, "b").map((c) => c.key)).toEqual(["a", "b", "c", "d"]);
+    expect(clusterPoints(points, "a").map((c) => c.key)).toEqual(["a", "b", "c", "d"]);
+  });
+  it("moves a label off a neighbour's ring and off the map's edge", () => {
+    expect(labelSides([{ x: 200, y: 100, width: 80 }, { x: 260, y: 100, width: 80 }])).toEqual(["left", "right"]);
+    expect(labelSides([{ x: 280, y: 100, width: 80 }], 300)).toEqual(["left"]);
+  });
+  it("adds up rack units across sites, and says so when there are none", () => {
+    expect(spaceUsed([{ rooms: [{ racks: [{ uUsed: 21, uTotal: 42 }, { uUsed: 42, uTotal: 42 }] }] }])).toBeCloseTo(0.75);
+    expect(spaceUsed(UNPLACED_SITES)).toBeNull();
   });
 });

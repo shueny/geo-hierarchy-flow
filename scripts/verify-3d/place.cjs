@@ -26,12 +26,11 @@ const middle = async (loc) => { const b = await loc.boundingBox(); return { x: b
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("geo-hierarchy-flow.placements") || "{}"));
 const notice = () => page.locator(".place-notice").innerText();
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-// a globe label is 120 wide and anchored 34 px above its marker
-const marker = (name) => page.evaluate((n) => {
-  const l = [...document.querySelectorAll(".globe-label")].find((x) => x.textContent === n);
-  const r = l?.getBoundingClientRect();
-  return r && { x: r.left + 60, y: r.top + 34 };
-}, name);
+// ring centre of a marker that stands for exactly this site
+const marker = (id) => page.evaluate((key) => {
+  const r = document.querySelector(`.marker[data-sites="${key}"] .ring`)?.getBoundingClientRect();
+  return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, id);
 // waits until the marker stops moving (a camera flight or the unfolding map)
 const still = async (name) => {
   let prev = await marker(name);
@@ -64,7 +63,7 @@ const drag = async (from, to, release = true) => {
   });
   await page.goto(`${base}?layout=D`);
   await page.waitForSelector(".place-card__hint"); // boundary files are in
-  await still("東京機房");
+  await still("SYD1");
 
   // —— list → flat map ——
   const map = await page.locator(".globe canvas").boundingBox();
@@ -75,23 +74,23 @@ const drag = async (from, to, release = true) => {
   await page.mouse.up();
   await until(async () => (await saved()).TYN1);
   await page.waitForTimeout(1500);
-  const landed = await marker("桃園機房");
+  const landed = await marker("TYN1");
   await check("[2D] the pin appears where the pointer let go", landed && gap(landed, spot) < 3, landed && `${gap(landed, spot).toFixed(1)} px off`);
   await check("[2D] the card moves to the placed list", await card("桃園機房").locator(".badge").isVisible());
 
   // —— a placed marker moves; the map does not ——
-  const tokyo = await marker("東京機房");
+  const sydney = await marker("SYD1");
   const next = { x: spot.x + 120, y: spot.y + 60 };
   await drag(landed, next);
   await page.waitForTimeout(1500);
-  await check("[2D] dragging a marker moves it", gap(await marker("桃園機房"), next) < 3);
-  await check("[2D] and leaves the map where it was", gap(await marker("東京機房"), tokyo) < 1);
+  await check("[2D] dragging a marker moves it", gap(await marker("TYN1"), next) < 3);
+  await check("[2D] and leaves the map where it was", gap(await marker("SYD1"), sydney) < 1);
 
   // —— undo, off the map, Escape ——
   const b4 = JSON.stringify(await saved());
   await page.getByRole("button", { name: "復原" }).click();
   await page.waitForTimeout(1000);
-  await check("undo puts it back", gap(await marker("桃園機房"), spot) < 3);
+  await check("undo puts it back", gap(await marker("TYN1"), spot) < 3);
   const now = JSON.stringify(await saved());
   await drag(await middle(card("慕尼黑機房").locator(".place-card__title")), { x: 700, y: 20 });
   await check("released off the map: nothing changes", JSON.stringify(await saved()) === now && now !== b4 && (await notice()).includes("沒有移動"));
@@ -102,11 +101,11 @@ const drag = async (from, to, release = true) => {
 
   // —— globe ——
   await page.getByText("3D 地球", { exact: true }).click();
-  await still("東京機房");
+  await still("SYD1");
   const onGlobe = { x: map.x + map.width * 0.5, y: map.y + map.height * 0.62 };
   await drag(await middle(card("慕尼黑機房").locator(".place-card__title")), onGlobe);
   await page.waitForTimeout(1500);
-  await check("[globe] the pin appears where the pointer let go", gap(await marker("慕尼黑機房"), onGlobe) < 8, `${gap(await marker("慕尼黑機房"), onGlobe).toFixed(1)} px off`);
+  await check("[globe] the pin appears where the pointer let go", gap(await marker("MUC1"), onGlobe) < 8, `${gap(await marker("MUC1"), onGlobe).toFixed(1)} px off`);
 
   // —— regions ——
   await page.getByText("行政區", { exact: true }).click();
@@ -116,31 +115,31 @@ const drag = async (from, to, release = true) => {
   const drop = await middle(hualien);
   await drag(await middle(card("桃園機房").locator(".place-card__title")), drop, false);
   await check("[regions] the region under the pointer is named", await until(async () => (await page.locator(".place-ghost").innerText()).includes("花蓮縣")), (await page.locator(".place-ghost").innerText()).replace(/\n/g, " "));
-  await check("[regions] and raised", await until(async () => (await page.locator(".region-label.is-active").allInnerTexts()).join() === "花蓮縣"));
+  await check("[regions] and tinted", await until(async () => (await page.locator(".region-label.is-active").allInnerTexts()).join() === "花蓮縣"));
   await shot("dragging-region");
   await page.mouse.up();
   await check("[regions] it lands there", await until(async () => (await notice()).includes("花蓮縣")), await notice());
   const before = (await saved()).TYN1;
 
-  const pin = page.locator(".region-pin", { hasText: "桃園機房" });
   await page.waitForTimeout(1000);
-  const p0 = await middle(pin);
-  const other = await middle(page.locator(".region-pin", { hasText: "高雄機房" }));
+  const p0 = await marker("TYN1");
+  const other = await marker("KHH1");
   await drag(p0, { x: p0.x - 60, y: p0.y + 30 });
   await page.waitForTimeout(1500);
   const after = (await saved()).TYN1;
-  await check("[regions] dragging a pin moves it west and south", after.lng < before.lng && after.lat < before.lat);
-// out and back again: the foot must end where it began, though the label was what got grabbed
-  const p1 = await middle(pin);
-  await page.mouse.move(p1.x, p1.y);
+  const p1 = await marker("TYN1");
+  await check("[regions] dragging a marker moves it west and south", after.lng < before.lng && after.lat < before.lat);
+  await check("[regions] by exactly as much as the pointer moved", gap(p1, { x: p0.x - 60, y: p0.y + 30 }) < 2, `${gap(p1, { x: p0.x - 60, y: p0.y + 30 }).toFixed(1)} px off`);
+  // grabbed off-centre and put back: it must not jump to the pointer
+  await page.mouse.move(p1.x + 12, p1.y + 8);
   await page.mouse.down();
-  await page.mouse.move(p1.x + 40, p1.y + 40, { steps: 5 });
-  await page.mouse.move(p1.x, p1.y, { steps: 5 });
+  await page.mouse.move(p1.x + 52, p1.y + 48, { steps: 5 });
+  await page.mouse.move(p1.x + 12, p1.y + 8, { steps: 5 });
   await page.mouse.up();
   await page.waitForTimeout(1000);
   const back = (await saved()).TYN1;
-  await check("[regions] a pin put back where it was has not jumped", Math.hypot(back.lng - after.lng, back.lat - after.lat) < 0.01, `${Math.hypot(back.lng - after.lng, back.lat - after.lat).toFixed(4)}°`);
-  await check("[regions] and does not orbit the camera", gap(await middle(page.locator(".region-pin", { hasText: "高雄機房" })), other) < 1);
+  await check("[regions] a marker put back where it was has not jumped", Math.hypot(back.lng - after.lng, back.lat - after.lat) < 0.005, `${Math.hypot(back.lng - after.lng, back.lat - after.lat).toFixed(4)}°`);
+  await check("[regions] and the map stayed still", gap(await marker("KHH1"), other) < 1);
 
   // —— a card is also a button ——
   await card("台北一號機房").locator(".place-card__main").click();
@@ -158,13 +157,28 @@ const drag = async (from, to, release = true) => {
   await page.waitForSelector(".place-card");
   await check("placements survive a reload", JSON.stringify(await saved()) === keep && (await card("桃園機房").locator(".badge").count()) === 1);
 
+  // —— start screen: world → Taiwan → site → 3D hall ——
+  await page.goto(base);
+  await page.waitForSelector(".marker__hit");
+  const group = page.locator(".marker", { hasText: "台灣｜4 機房" });
+  await check("[start] Taiwan's four sites share one ring", await until(() => group.locator(".marker__hit").isVisible()));
+  await shot("start");
+  await group.locator(".marker__hit").click();
+  await check("[start] clicking it opens Taiwan", await until(async () => (await marker("KHH1")) && (await marker("TXG1"))));
+  await shot("taiwan");
+  await page.locator('.marker[data-sites="TPE1,TPE2"] .marker__hit').click();
+  await page.locator(".marker__menu button", { hasText: "台北一號機房" }).click();
+  await check("[start] two sites in one spot are picked from a list", await until(() => page.locator(".world-panel h2", { hasText: "台北一號機房" }).isVisible()));
+  await page.locator(".world-row", { hasText: "A 機房" }).click();
+  await check("[start] a hall opens in 3D", await until(() => page.locator(".hall-scene canvas").isVisible()));
+
   // —— touch ——
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 860 }, hasTouch: true, locale: "zh-TW" });
   const mouse = page;
   page = await ctx.newPage();
   await page.goto(`${base}?layout=D`);
   await page.waitForSelector(".place-card__hint");
-  await still("東京機房");
+  await still("SYD1");
   const cdp = await ctx.newCDPSession(page);
   const touch = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
   const m = await page.locator(".globe canvas").boundingBox();

@@ -145,12 +145,12 @@ const PlacementLayout = () => {
         <div className={`place-map${drag ? " is-dropping" : ""}`}>
           <Globe
             mode={inRegions ? "2d" : mode} sites={placed} selectedId={selectedId} focusId={focusId} onSelect={setSelectedId}
-            pickRef={globePick} onGrab={grab} className={`globe--tall${inRegions ? " is-hidden" : ""}`}
+            soloId={selectedId} onOpenCountry={(countryId) => visit(countryId, [])} pickRef={globePick} onGrab={grab} className={`globe--tall${inRegions ? " is-hidden" : ""}`}
           />
           {inRegions && (
             <RegionMap
               view={view} setView={setView} sites={placed} selectedId={selectedId} targetId={targetId}
-              onSelect={setSelectedId} onWorld={() => setMode("2d")} pickRef={regionPick} onGrab={grab}
+              soloId={selectedId} showNames onSelect={setSelectedId} onWorld={() => setMode("2d")} pickRef={regionPick} onGrab={grab}
             />
           )}
           <div className="place-notice" role="status">

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { LON0, surfacePoint, unwrapRing, wrapPi } from "../components/globeMath";
+import { LON0, flatY, surfacePoint, unwrapRing, wrapPi } from "../components/globeMath";
 
 const deg = (r) => (r * 180) / Math.PI;
 
@@ -10,21 +10,21 @@ describe("surfacePoint", () => {
     expect(g.pos.y).toBeCloseTo(0);
     expect(g.pos.z).toBeCloseTo(1);
     const f = surfacePoint(0, deg(LON0), 1);
-    expect(f.pos.toArray().map((v) => +v.toFixed(6))).toEqual([0, 0, 1]);
+    expect(f.pos.toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 1]);
   });
 
-  test("globe points lie on the unit sphere; flat points lie on z = 1 with x = lon offset, y = lat", () => {
+  test("globe points lie on the unit sphere; flat points lie on z = 1 with x = lon offset, y = Mercator", () => {
     const g = surfacePoint(35.65, 139.75, 0);
     expect(g.pos.length()).toBeCloseTo(1);
     const f = surfacePoint(35.65, 139.75, 1);
     expect(f.pos.z).toBeCloseTo(1);
     expect(f.pos.x).toBeCloseTo(((139.75 - deg(LON0)) * Math.PI) / 180);
-    expect(f.pos.y).toBeCloseTo((35.65 * Math.PI) / 180);
+    expect(f.pos.y).toBeCloseTo(flatY((35.65 * Math.PI) / 180));
   });
 
   test("points on the far side of the map centre wrap into [-π, π] instead of running off the plane", () => {
-    // Ashburn is ~161° west of 121°E → should land on the left edge, not past +π
-    const f = surfacePoint(39.04, -77.49, 1);
+    // American Samoa is ~182° west of 11°E → should land on the right edge, not past -π
+    const f = surfacePoint(-14.3, -170.7, 1);
     expect(Math.abs(f.pos.x)).toBeLessThanOrEqual(Math.PI);
   });
 

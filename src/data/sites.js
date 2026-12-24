@@ -126,8 +126,6 @@ export const UNPLACED_SITES = [
   { id: "MUC1", name: { en: "Munich DC", zh: "慕尼黑機房" }, countryId: "DE", address: "München, Bayern", status: "normal" },
 ];
 
-export const HIGHLIGHT_NUMERIC = new Set(COUNTRIES.map((c) => c.numeric).filter(Boolean));
-
 export const findSite = (id) => ALL_SITES.find((s) => s.id === id) || null;
 
 /** { site, hall } for a hall id, or null. */
@@ -140,3 +138,10 @@ export const findHall = (hallId) => {
 };
 
 export const countRacks = (s) => s.rooms.reduce((n, r) => n + r.racks.length, 0);
+
+/** Share of rack units in use across these sites, 0…1; null while they have no racks. */
+export const spaceUsed = (sites) => {
+  const racks = sites.flatMap((s) => (s.rooms ?? []).flatMap((r) => r.racks));
+  if (!racks.length) return null;
+  return racks.reduce((n, r) => n + r.uUsed, 0) / racks.reduce((n, r) => n + r.uTotal, 0);
+};

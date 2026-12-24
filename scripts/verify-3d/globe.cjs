@@ -44,15 +44,16 @@ const untilCond = async (page, fn, maxMs = 30000) => {
   while (!v.ok && Date.now() - t0 < maxMs) { await page.waitForTimeout(250); v = await fn(); }
   return v;
 };
-// where a site's marker is on screen (label box: 120 wide, anchored 34 px above the marker) + whether its label shows
-const site = (page, name) =>
-  page.evaluate((n) => {
-    const l = [...document.querySelectorAll(".globe-label")].find((x) => x.textContent === n);
-    if (!l) return null;
-    const r = l.getBoundingClientRect();
-    return { x: r.left + 60, y: r.top + 34, shown: +getComputedStyle(l).opacity > 0.5, selected: l.classList.contains("is-selected") };
-  }, name);
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// centre of the ring that stands for exactly this site; null while it is behind the globe or grouped
+const site = (page, id) =>
+  page.evaluate((key) => {
+    const m = document.querySelector(`.marker[data-sites="${key}"]`);
+    if (!m) return null;
+    const r = m.querySelector(".ring").getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, selected: m.classList.contains("is-selected") };
+  }, id);
+const to3d = async (page) => { await page.getByText("3D globe").click(); await page.waitForTimeout(1000); };
+const dist = (a, b) => (a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0);
 
 (async () => {
   const browser = await kit.launch();
@@ -66,8 +67,10 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   await page.evaluate(() => localStorage.clear());
   await page.goto(base);
   await page.waitForSelector(".globe canvas");
+  await to3d(page);
   const box = await page.locator(".globe canvas").boundingBox();
-  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const centre = { x: box.x + (box.width - 376) / 2, // the panel covers the right side
+    y: box.y + box.height / 2 };
 
   // wait for the first frame, then for the loop to go quiet
   await untilCond(page, async () => ({ ok: (await renders(page)) > 0 }));
@@ -78,19 +81,19 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   check("[idle] an untouched globe draws nothing", idle.ok, idle.text);
 
   // —— drag: rotates, keeps gliding, then comes to rest ——
-  const tokyo0 = await site(page, "Tokyo DC");
+  const sydney0 = await site(page, "SYD1");
   await page.mouse.move(centre.x, centre.y);
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) await page.mouse.move(centre.x - i * 12, centre.y);
   const r1 = await renders(page);
-  const tokyoHeld = await site(page, "Tokyo DC");
+  const sydneyHeld = await site(page, "SYD1");
   await page.mouse.up();
-  check("[drag] the globe rotates under the pointer", dist(tokyo0, tokyoHeld) > 30 || (await renders(page)) > r1 - 1, `${dist(tokyo0, tokyoHeld).toFixed(0)} px`);
+  check("[drag] the globe rotates under the pointer", dist(sydney0, sydneyHeld) > 30 || (await renders(page)) > r1 - 1, `${dist(sydney0, sydneyHeld).toFixed(0)} px`);
   const glide = await untilCond(page, async () => {
-    const t = await site(page, "Tokyo DC");
-    return { ok: dist(t, tokyoHeld) > 20, t };
+    const t = await site(page, "SYD1");
+    return { ok: dist(t, sydneyHeld) > 20, t };
   });
-  check("[drag] it keeps gliding after release (inertia)", glide.ok, `${dist(glide.t, tokyoHeld).toFixed(0)} px past release`);
+  check("[drag] it keeps gliding after release (inertia)", glide.ok, `${dist(glide.t, sydneyHeld).toFixed(0)} px past release`);
   // at rest = no new frame for a long window; the loop must get there on its own
   const rest = await untilCond(page, async () => {
     const a = await renders(page);
@@ -98,56 +101,50 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     return { ok: (await renders(page)) === a };
   }, 90000);
   check("[drag] inertia winds down and the loop stops by itself", rest.ok);
-  const tokyoRest = await site(page, "Tokyo DC");
-  check("[drag] it settled somewhere new", dist(tokyoRest, tokyo0) > 30, `${dist(tokyoRest, tokyo0).toFixed(0)} px from start`);
+  const sydneyRest = await site(page, "SYD1");
+  check("[drag] it settled somewhere new", dist(sydneyRest, sydney0) > 30, `${dist(sydneyRest, sydney0).toFixed(0)} px from start`);
 
-  // —— hover: label shows and hides, with nothing else moving ——
-  await page.goto(base); // back to the start view (the drag moved Tokyo)
+  // —— zooming over a marker: the ring must not swallow the wheel ——
+  await page.goto(base); // back to the start view (the drag moved Sydney)
   await page.waitForSelector(".globe canvas");
-  await untilCond(page, async () => ({ ok: (await renders(page)) > 0 }));
-  await page.waitForTimeout(3000);
-  const tk = await site(page, "Tokyo DC");
-  check("[hover] label hidden before hovering", tk && !tk.shown);
-  await page.mouse.move(tk.x, tk.y);
-  const hov = await untilCond(page, async () => ({ ok: (await site(page, "Tokyo DC")).shown }));
-  check("[hover] pointer over a marker shows its label", hov.ok);
-  await page.mouse.move(centre.x + 300, centre.y - 250);
-  const hovOff = await untilCond(page, async () => ({ ok: !(await site(page, "Tokyo DC")).shown }));
-  check("[hover] leaving the marker hides it again", hovOff.ok);
-  const idleAfterHover = await quiet(page, 5000);
-  check("[hover] and the loop is quiet again", idleAfterHover.ok, idleAfterHover.text);
+  await to3d(page);
+  await quiet(page, 3000);
+  const z0 = await renders(page);
+  const ring = await site(page, "SYD1");
+  await page.mouse.move(ring.x, ring.y);
+  await page.mouse.wheel(0, -120);
+  const zoomed = await untilCond(page, async () => ({ ok: (await renders(page)) > z0 && dist(await site(page, "SYD1"), ring) > 2 }));
+  check("[zoom] the wheel works while the pointer is on a marker", zoomed.ok);
+  await quiet(page, 3000);
 
   // —— click: selects, and the camera flies there ——
-  const tokyo = await site(page, "Tokyo DC");
-  await page.mouse.move(tokyo.x, tokyo.y);
+  const sydney = await site(page, "SYD1");
+  await page.mouse.move(sydney.x, sydney.y);
   await page.mouse.down();
   await page.mouse.up();
-  const sel = await untilCond(page, async () => ({ ok: (await site(page, "Tokyo DC")).selected }));
+  const sel = await untilCond(page, async () => ({ ok: (await site(page, "SYD1")).selected }));
   check("[click] clicking a marker selects it", sel.ok);
   const fly = await untilCond(page, async () => {
-    const t = await site(page, "Tokyo DC");
+    const t = await site(page, "SYD1");
     return { ok: dist(t, centre) < 80, t };
   });
   check("[click] the camera flies to the selected site", fly.ok, fly.t ? `${dist(fly.t, centre).toFixed(0)} px from centre` : "");
   const idleAfterFly = await quiet(page, 8000);
-  const landed = await site(page, "Tokyo DC");
+  const landed = await site(page, "SYD1");
   check("[click] the flight ends and the loop goes quiet", idleAfterFly.ok, idleAfterFly.text);
   check("[click] it landed on the site", dist(landed, centre) < 40, `${dist(landed, centre).toFixed(0)} px from centre`);
 
-  // —— 2D: the globe flattens ——
+  // —— 2D: the globe flattens, the Americas left and Asia right ——
   await page.getByText("2D map").click();
   const flat = await untilCond(page, async () => {
-    const [f, s, a] = await Promise.all([site(page, "Frankfurt DC"), site(page, "San Jose DC"), site(page, "Ashburn DC")]);
-    return { ok: a.x - f.x > 500 && a.x > s.x, f, a };
+    const [j, f, y] = await Promise.all([site(page, "SJC1"), site(page, "FRA1"), site(page, "SYD1")]);
+    return { ok: j && f && y && f.x - j.x > 250 && y.x - f.x > 250, j, y };
   }, 60000);
-  check("[2D] the globe flattens into a map", flat.ok, flat.a ? `Frankfurt→Ashburn ${(flat.a.x - flat.f.x).toFixed(0)} px` : "");
+  check("[2D] the globe flattens into a map", flat.ok, flat.ok ? `San Jose→Sydney ${(flat.y.x - flat.j.x).toFixed(0)} px` : "");
   const idleFlat = await quiet(page, 8000);
   check("[2D] the flat map is quiet too", idleFlat.ok, idleFlat.text);
-  await page.getByText("3D globe").click();
-  const round = await untilCond(page, async () => {
-    const [f, a] = await Promise.all([site(page, "Frankfurt DC"), site(page, "Ashburn DC")]);
-    return { ok: a.x - f.x < 400 };
-  }, 60000);
+  await to3d(page);
+  const round = await untilCond(page, async () => ({ ok: !(await site(page, "SJC1")) }), 60000);
   check("[2D] and back to a globe", round.ok);
 
   // —— resize: setSize clears the canvas, so a frame must follow ——
@@ -161,9 +158,10 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   // —— layout B: the globe layer stays mounted (hidden) after drill-down; it must not keep drawing ——
   await page.goto(`${base}?layout=B`);
   await page.waitForSelector(".globe canvas");
+  await to3d(page);
   await untilCond(page, async () => ({ ok: (await renders(page)) > 0 }));
   await page.waitForTimeout(3000);
-  const fr = await site(page, "Tokyo DC");
+  const fr = await site(page, "SYD1");
   await page.mouse.move(fr.x, fr.y);
   await page.mouse.down();
   await page.mouse.up();

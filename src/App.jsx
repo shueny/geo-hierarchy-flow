@@ -5,8 +5,9 @@ import HallView from "./components/HallView";
 import RegionMap from "./region/RegionMap";
 import PlacementLayout from "./placement/PlacementLayout";
 import Icon from "./components/Icon";
+import WorldPanel from "./components/WorldPanel";
 import { Segmented, StatusBadge, SidePanel } from "./components/ui";
-import { COUNTRIES, ALL_SITES, HIGHLIGHT_NUMERIC, STATUSES, findSite, findHall, countRacks } from "./data/sites";
+import { COUNTRIES, ALL_SITES, STATUSES, findSite, findHall, countRacks } from "./data/sites";
 import { useLang } from "./i18n";
 
 const LAYOUTS = ["A", "B", "C", "D"];
@@ -21,6 +22,17 @@ const writeLayout = (v) => {
   if (v === "A") url.searchParams.delete("layout");
   else url.searchParams.set("layout", v);
   window.history.replaceState(null, "", url);
+};
+
+const useMedia = (query) => {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setOn(list.matches);
+    list.addEventListener("change", update);
+    return () => list.removeEventListener("change", update);
+  }, [query]);
+  return on;
 };
 
 export const Legend = () => {
@@ -61,58 +73,65 @@ const SiteSummary = ({ site }) => {
   );
 };
 
-// Map wrapper that every layout shares: knows the data, labels and fallback text.
+// Map wrapper that every layout shares: knows the data and the fallback text.
 export const Globe = (props) => {
-  const { t, pick } = useLang();
-  const labelOf = useCallback((s) => pick(s.name), [pick]);
+  const { t } = useLang();
   return (
     <GlobeMap
       sites={ALL_SITES}
-      highlight={HIGHLIGHT_NUMERIC}
-      labelOf={labelOf}
       fallback={t("map.noWebgl")}
       {...props}
     />
   );
 };
 
-/* ── A: map + side graph (main layout) ── */
+/* ── A: the world, full width, with a floating panel (start screen) ── */
+const PANEL_PX = 376; // .world-panel plus its margins and the fold button
 const LayoutA = ({ mode, setMode, openDetail }) => {
   const { t } = useLang();
   const [siteId, setSiteId] = useState(null);
   const [region, setRegion] = useState(null); // null = globe / 2D, else what the region map shows: { countryId, regionId }
-  const site = findSite(siteId);
-  const spec = useMemo(() => (site ? { site, depth: 2 } : null), [site]);
+  const [panel, setPanel] = useState(true);
+  const wide = useMedia("(min-width: 1000px)"); // narrower, the panel goes below the map
+  const roomy = useMedia("(min-width: 600px)"); // on a phone the rings shrink and the list below names the sites
+  const inset = panel && wide ? PANEL_PX : 0;
+  const openCountry = (countryId) => { setSiteId(null); setRegion({ countryId, regionId: null }); };
   const changeMode = (m) => {
-    setRegion(m === "region" ? { countryId: site?.countryId ?? "TW", regionId: null } : null);
+    setRegion(m === "region" ? { countryId: findSite(siteId)?.countryId ?? "TW", regionId: null } : null);
     if (m !== "region") setMode(m);
   };
   return (
-    <div className="grid-a">
-      <section className="card">
-        <header className="card__head">
-          <h2>{t("map.title")}</h2>
-          <span className="muted small">{t(region ? "region.hint" : mode === "3d" ? "map.hint3d" : "map.hint2d")}</span>
-          <span className="spacer" />
-          <Legend />
+    <section className="card world">
+      <div className="world__map">
+        <div className="world__modes">
           <ModeToggle mode={region ? "region" : mode} setMode={changeMode} extra={[{ key: "region", label: t("mode.region") }]} />
-        </header>
+        </div>
         {/* the globe stays mounted: it keeps its camera, and an idle globe draws nothing */}
-        <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} className={`globe--tall${region ? " is-hidden" : ""}`} />
-        {region && <RegionMap view={region} setView={setRegion} sites={ALL_SITES} selectedId={siteId} onSelect={setSiteId} onWorld={() => setRegion(null)} />}
-      </section>
-      <section className="card">
-        <header className="card__head"><h2>{t("panel.title")}</h2></header>
-        {site ? (
-          <>
-            <SiteSummary site={site} />
-            <HierarchyFlow graphSpec={spec} onNodeClick={(k, e) => k !== "site" && openDetail(k, e)} className="flow--side" />
-          </>
-        ) : (
-          <div className="empty">{t("panel.empty")}</div>
+        <Globe
+          mode={mode} selectedId={siteId} focusId={mode === "3d" ? siteId : null} onSelect={setSiteId} onOpenCountry={openCountry}
+          compact={!roomy} inset={inset} className={`globe--full${region ? " is-hidden" : ""}`}
+        />
+        {region && (
+          <RegionMap
+            view={region} setView={setRegion} sites={ALL_SITES} selectedId={siteId} onSelect={setSiteId}
+            onWorld={() => setRegion(null)} inset={inset} className="globe--full"
+          />
         )}
-      </section>
-    </div>
+        <div className="world__legend"><Legend /></div>
+      </div>
+      <button
+        type="button" className="world__fold" style={{ right: inset ? PANEL_PX - 40 : 12 }} aria-expanded={panel}
+        aria-label={t(panel ? "world.hide" : "world.show")} title={t(panel ? "world.hide" : "world.show")} onClick={() => setPanel(!panel)}
+      >
+        {panel ? "»" : "«"}
+      </button>
+      {panel && (
+        <WorldPanel
+          site={findSite(siteId)} onBack={() => setSiteId(null)} onOpenHall={(hall) => openDetail("room", hall)}
+          onPick={(s) => { setSiteId(s.id); if (mode !== "3d" || region) setRegion({ countryId: s.countryId, regionId: null }); }}
+        />
+      )}
+    </section>
   );
 };
 
@@ -190,7 +209,7 @@ const LayoutC = ({ mode, setMode, openDetail }) => {
       <div className="split">
         <HierarchyFlow graphSpec={GLOBAL_SPEC} highlightId={siteId} onNodeClick={onFlowClick} className="flow--full" />
         <div className="split__mini">
-          <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} className="globe--mini" />
+          <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} compact className="globe--mini" />
         </div>
       </div>
     </section>
@@ -230,7 +249,7 @@ const DetailPanel = ({ detail, onClose }) => {
 const App = () => {
   const { t, lang, setLang } = useLang();
   const [layout, setLayoutState] = useState(readLayout);
-  const [mode, setMode] = useState("3d");
+  const [mode, setMode] = useState("2d");
   const [detail, setDetail] = useState(null);
   const [hallId, setHallId] = useState(null);
   const hallCtx = hallId ? findHall(hallId) : null;

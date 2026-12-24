@@ -2,8 +2,14 @@
 // so markers ride the same surface while it morphs between sphere and plane.
 import * as THREE from "three";
 
-// Longitude at the centre of the map. 121°E puts the Asia-Pacific sites mid-screen.
-export const LON0 = THREE.MathUtils.degToRad(121);
+// Longitude at the centre of the flat map: the Americas left, Asia right.
+export const LON0 = THREE.MathUtils.degToRad(11);
+
+// The flat map is Mercator, cut where nothing but ice is left (mirrored in GlobeMap's shader).
+export const LAT_MIN = THREE.MathUtils.degToRad(-58);
+export const LAT_MAX = THREE.MathUtils.degToRad(84);
+export const flatY = (lat) => Math.log(Math.tan(Math.PI / 4 + Math.min(LAT_MAX, Math.max(LAT_MIN, lat)) / 2));
+const flatLat = (y) => 2 * Math.atan(Math.exp(y)) - Math.PI / 2;
 
 export const wrapPi = (a) => {
   let x = a;
@@ -14,14 +20,14 @@ export const wrapPi = (a) => {
 
 /**
  * Point on the morphing surface.
- * m = 0 → unit sphere, m = 1 → plane z = 1 spanning [-π, π] × [-π/2, π/2].
+ * m = 0 → unit sphere, m = 1 → plane z = 1 spanning [-π, π] × [flatY(LAT_MIN), flatY(LAT_MAX)].
  * `lift` pushes the point out along the surface normal (markers float above the ground).
  */
 export const surfacePoint = (latDeg, lngDeg, m, lift = 0) => {
   const lat = THREE.MathUtils.degToRad(latDeg);
   const lon = wrapPi(THREE.MathUtils.degToRad(lngDeg) - LON0);
   const s = new THREE.Vector3(Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon));
-  const p = new THREE.Vector3(lon, lat, 1);
+  const p = new THREE.Vector3(lon, flatY(lat), 1);
   const n = s.clone().lerp(new THREE.Vector3(0, 0, 1), m).normalize();
   return { pos: s.lerp(p, m).addScaledVector(n, lift), normal: n };
 };
@@ -37,8 +43,8 @@ export const rayToLngLat = ({ origin, direction }, m) => {
     const t = (1 - origin.z) / direction.z;
     if (!(t > 0)) return null;
     lon = origin.x + direction.x * t;
-    lat = origin.y + direction.y * t;
-    if (Math.abs(lon) > Math.PI || Math.abs(lat) > Math.PI / 2) return null;
+    lat = flatLat(origin.y + direction.y * t);
+    if (Math.abs(lon) > Math.PI || lat < LAT_MIN || lat > LAT_MAX) return null;
   } else {
     const b = origin.dot(direction);
     const d = b * b - (origin.lengthSq() - 1);

@@ -1,9 +1,10 @@
 // Country → state / county → district, with the sites pinned on their coordinates.
 // Controlled: the parent owns `view` ({ countryId, regionId }), so lists beside the map can steer it.
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import Icon from "../components/Icon";
 import { hasWebGL } from "../components/webgl";
 import { useLang } from "../i18n";
+import MarkerLayer from "../markers/MarkerLayer";
 import RegionScene from "./RegionScene";
 import { allCountries, countryName, countryRegions, hasSecondLevel, regionsAt, townsOf } from "./regionData";
 import { useRegionMaps } from "./useRegionMaps";
@@ -11,15 +12,18 @@ import { useRegionMaps } from "./useRegionMaps";
 const webgl = hasWebGL();
 
 /**
- * @param sites    [{ id, name, status, countryId, lng, lat }]
- * @param targetId region under something being dragged (raised like a hovered one)
+ * @param sites    [{ id, name, status, countryId, lng, lat, rooms }]
+ * @param targetId region under something being dragged (tinted like a hovered one)
  * @param pickRef  receives (clientX, clientY) => { lng, lat } | null
- * @param onGrab   (pointerEvent, siteId) => void — makes pins movable
+ * @param onGrab   (pointerEvent, siteId, centre) => void — makes markers movable
+ * @param inset    pixels covered by a panel on the right
+ * @param showNames write region names on the map, not only on hover
  */
-const RegionMap = ({ view, setView, sites, selectedId, targetId, onSelect, onWorld, pickRef, onGrab }) => {
+const RegionMap = ({ view, setView, sites, selectedId, targetId, onSelect, onWorld, pickRef, onGrab, soloId, inset = 0, showNames = false, className = "globe--tall" }) => {
   const { t, pick, lang } = useLang();
   const { maps, failed } = useRegionMaps();
   const { countryId, regionId } = view;
+  const markersRef = useRef(null);
 
   const first = useMemo(() => (maps ? countryRegions(maps, countryId) : []), [maps, countryId]);
   const opened = first.find((r) => r.id === regionId);
@@ -29,7 +33,8 @@ const RegionMap = ({ view, setView, sites, selectedId, targetId, onSelect, onWor
     () => (maps ? sites.filter((s) => s.countryId === countryId).map((s) => ({ ...s, path: regionsAt(maps, s) })) : []),
     [maps, sites, countryId],
   );
-  const shown = located.filter((s) => !opened || s.path[0]?.id === opened.id).map((s) => ({ ...s, text: pick(s.name) }));
+  const shown = useMemo(() => located.filter((s) => !opened || s.path[0]?.id === opened.id), [located, opened]);
+  const groupName = useCallback((list) => [...new Set(list.map((s) => pick((s.path[opened ? 1 : 0] ?? s.path[0])?.name)))].filter(Boolean).join("・") || null, [pick, opened]);
   const here = located.find((s) => s.id === selectedId);
 
   const countries = useMemo(() => {
@@ -42,9 +47,9 @@ const RegionMap = ({ view, setView, sites, selectedId, targetId, onSelect, onWor
   }, [maps, sites, lang]);
   const option = (c) => <option key={c.id} value={c.id}>{c.name}</option>;
 
-  if (!webgl) return <div className="globe globe--fallback globe--tall">{t("map.noWebgl")}</div>;
+  if (!webgl) return <div className="globe globe--fallback">{t("map.noWebgl")}</div>;
   return (
-    <div className="region globe globe--tall">
+    <div className={`region globe ${className}`} style={{ "--inset": `${inset}px` }}>
       <div className="region__bar">
         <nav className="crumbs" aria-label="breadcrumb">
           <button type="button" className="link" onClick={onWorld}>{t("crumb.world")}</button>
@@ -67,11 +72,13 @@ const RegionMap = ({ view, setView, sites, selectedId, targetId, onSelect, onWor
       {!failed && !maps && <div className="region__note">{t("region.loading")}</div>}
       {maps && regions.length > 0 && (
         <RegionScene
-          regions={regions} sites={shown} selectedId={selectedId} targetId={targetId}
-          drillable={hasSecondLevel(countryId) && !opened} pickRef={pickRef} onGrab={onGrab}
-          onOpen={(id) => setView({ countryId, regionId: id })} onSelect={onSelect}
+          regions={regions} targetId={targetId} drillable={hasSecondLevel(countryId) && !opened} showNames={showNames}
+          inset={inset} pickRef={pickRef} markersRef={markersRef} onOpen={(id) => setView({ countryId, regionId: id })}
           fallback={<div className="region__note">{t("map.noWebgl")}</div>}
         />
+      )}
+      {maps && regions.length > 0 && (
+        <MarkerLayer ref={markersRef} sites={shown} selectedId={selectedId} soloId={soloId} groupName={groupName} onSelect={onSelect} onGrab={onGrab} />
       )}
       <div className="region__credit">{t("region.credit")}</div>
     </div>
