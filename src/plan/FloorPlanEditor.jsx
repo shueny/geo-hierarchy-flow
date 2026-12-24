@@ -28,6 +28,8 @@ const Field = ({ label, value, onCommit, ...input }) => {
   );
 };
 
+const numberOf = (plan, id) => { const c = cellOf(plan, id); return c && `${c.group.name}${c.number}`; };
+
 const Swatch = ({ kind }) => <i className={`fp-swatch fp-swatch--${kind}`} />;
 
 const Editor = ({ plans }) => {
@@ -48,7 +50,12 @@ const Editor = ({ plans }) => {
   const rackName = (id) => areaOf(id).racks.find((r) => r.id === id).name;
   const [areaId, setAreaId] = useState(null);
   const area = areas.find((a) => a.id === areaId);
-  const [picked, setPicked] = useState([]); // selected racks and parts
+  const [pickedIds, setPicked] = useState([]); // selected racks, parts or one group
+  // only what is still on the plan: Cancel or a new range can take a selected item away
+  const picked = useMemo(
+    () => pickedIds.filter((id) => plan.racks[id] || plan.parts.some((p) => p.id === id) || plan.groups.some((g) => g.id === id)),
+    [pickedIds, plan],
+  );
   const [drawing, setDrawing] = useState(null); // null | { kind, rect: null | rect }: drawing mode for `area`; kind "zone" | "group"
   const [show, setShow] = useState({ base: true, grid: true });
   const [notice, setNotice] = useState(null);
@@ -104,7 +111,7 @@ const Editor = ({ plans }) => {
       const cell = cellOf(plan, id);
       nodes.push({
         id, type: "rack", parentId: cell?.group.id, position: { x: at.x - (cell?.group.x ?? 0), y: at.y - (cell?.group.y ?? 0) }, zIndex: 3, style: { pointerEvents: "all" },
-        data: { w, h, rot: at.rot, label: name, number: cell && `${cell.group.name}${cell.number}` },
+        data: { w, h, rot: at.rot, label: name, number: numberOf(plan, id) },
       });
     }));
     return nodes;
@@ -133,7 +140,31 @@ const Editor = ({ plans }) => {
       return [c.id, { x: c.position.x + (from?.x ?? 0), y: c.position.y + (from?.y ?? 0) }];
     }));
     const items = [...plan.groups, ...Object.entries(plan.racks).map(([id, r]) => ({ id, ...r })), ...plan.parts];
-    if (items.some((i) => moves[i.id] && (moves[i.id].x !== i.x || moves[i.id].y !== i.y))) apply(moveItems(plan, moves, areaOf));
+    if (items.some((i) => moves[i.id] && (moves[i.id].x !== i.x || moves[i.id].y !== i.y))) {
+      const [id, ...more] = Object.keys(moves);
+      if (!more.length && plan.racks[id]) standRack(id, { ...plan.racks[id], ...moves[id] });
+      else apply(moveItems(plan, moves, areaOf));
+    } else if (Object.keys(moves).length) setRev((n) => n + 1); // put back what a preview had moved
+  };
+
+  // one rack to one spot; racks already there make room to the right
+  const standRack = (id, spot) => {
+    const result = placeRack(plan, areaOf(id), id, spot);
+    return apply(result, result.pushed ? t("plan.pushed", { n: result.pushed }) : undefined);
+  };
+  // while a rack is carried, the others already show where they would end up
+  const preview = (id, spot) => {
+    const next = (spot && placeRack(plan, areaOf(id), id, spot).plan) || plan;
+    setNodes((ns) => ns.map((n) => {
+      if (n.type !== "rack" || n.id === id) return n;
+      const from = plan.groups.find((g) => g.id === n.parentId);
+      const x = next.racks[n.id].x - (from?.x ?? 0);
+      return n.position.x === x ? n : { ...n, position: { ...n.position, x }, data: { ...n.data, number: numberOf(next, n.id) } };
+    }));
+  };
+  const absolute = (node) => {
+    const from = plan.groups.find((g) => g.id === node.parentId);
+    return { ...plan.racks[node.id], x: node.position.x + (from?.x ?? 0), y: node.position.y + (from?.y ?? 0) };
   };
 
   /* —— dragging racks and parts in from the left —— */
@@ -142,6 +173,7 @@ const Editor = ({ plans }) => {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? flow.screenToFlowPosition({ x, y }, { snapToGrid: false }) : null;
   }, [flow]);
   const newId = (prefix) => `${prefix}${Date.now().toString(36)}${plan.parts.length + plan.groups.length}`;
+  const fromPointer = (point) => ({ x: point.x - CELL.w / 2, y: point.y - CELL.h / 2 });
   const drop = (id, point) => {
     if (!point) { setNotice({ text: t("plan.missed") }); return; }
     if (KINDS.includes(id)) {
@@ -149,11 +181,20 @@ const Editor = ({ plans }) => {
       if (apply(addPart(plan, pid, id, point, areaOf))) { setAreaId(null); setPicked([pid]); }
       return;
     }
-    if (apply(placeRack(plan, areaOf(id), id, { x: point.x - 0.3 * M, y: point.y - 0.6 * M }))) setPicked([id]);
+    if (standRack(id, fromPointer(point))) setPicked([id]);
   };
   const { drag, grab } = useDragToMap({ pick: at, onDrop: drop });
   const dragged = useRef(false); // a drag that ends on its own button must not also count as a click
   if (drag) dragged.current = true;
+  const carried = drag && !KINDS.includes(drag.id) ? drag : null;
+  useEffect(() => {
+    if (!carried) return undefined;
+    preview(carried.id, carried.point && fromPointer(carried.point));
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carried?.id, carried?.point?.x, carried?.point?.y]);
+  const carrying = !!carried;
+  useEffect(() => (carrying ? () => setRev((n) => n + 1) : undefined), [carrying]); // let go or cancelled: back to the plan
   const press = (e, id) => { dragged.current = false; grab(e.nativeEvent, id); };
   const click = (fn) => () => { if (!dragged.current) fn(); };
   const addInView = (kind) => {
@@ -162,7 +203,7 @@ const Editor = ({ plans }) => {
   };
   const addRack = (a, id) => {
     const spot = freeSpot(plan, a, id);
-    if (spot) { if (apply(placeRack(plan, a, id, spot))) setPicked([id]); } else setNotice({ bad: true, text: t("plan.full") });
+    if (spot) { if (standRack(id, spot)) setPicked([id]); } else setNotice({ bad: true, text: t("plan.full") });
   };
 
   /* —— marking a range —— */
@@ -320,6 +361,7 @@ const Editor = ({ plans }) => {
         <div ref={boxRef} className={`fp-canvas${drag ? " is-dropping" : ""}`}>
           <ReactFlow
             nodes={nodes} edges={[]} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
+            onNodeDrag={(_, n, all) => { if (n.type === "rack" && all.length === 1) preview(n.id, absolute(n)); }}
             onNodeClick={(e, n) => {
               setAreaId(null);
               // React Flow keeps a group selected when one of it is clicked; here a plain click means just this one
@@ -384,7 +426,7 @@ const Editor = ({ plans }) => {
           <>
             <h2>{t("plan.rack")} {rackName(one)}</h2>
             <dl>
-              <dt>{t("plan.number")}</dt><dd>{cell ? `${cell.group.name}${cell.number}` : t("plan.noNumber")}</dd>
+              <dt>{t("plan.number")}</dt><dd>{numberOf(plan, one) ?? t("plan.noNumber")}</dd>
               <dt>{t("plan.area")}</dt><dd>{pick(areaOf(one).name)}</dd>
               <dt>{t("plan.position")}</dt><dd>{metres(rackAt.x)}, {metres(rackAt.y)} m</dd>
               <dt>{t("plan.front")}</dt><dd>{t(`plan.front.${rackAt.rot}`)}</dd>
@@ -433,7 +475,8 @@ const Editor = ({ plans }) => {
 
       {drag && (
         <div className={`fp-ghost${drag.point ? "" : " is-off"}`} style={{ transform: `translate(${drag.x}px, ${drag.y}px)` }}>
-          <span>{KINDS.includes(drag.id) ? t(`plan.part.${drag.id}`) : rackName(drag.id)}</span>
+          {carried?.point && <i style={{ width: CELL.w * zoom, height: CELL.h * zoom }} />}
+          <span className={carried?.point ? "is-above" : undefined} style={carried?.point && { top: (-CELL.h / 2) * zoom - 6 }}>{KINDS.includes(drag.id) ? t(`plan.part.${drag.id}`) : rackName(drag.id)}</span>
         </div>
       )}
     </div>

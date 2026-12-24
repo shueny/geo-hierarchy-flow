@@ -454,3 +454,5 @@ p { margin: 2px 0 0; }
 .fp-gridline { stroke: #dfe3ea; }
 .fp-plain { fill: none; stroke: #aeb6c4; stroke-width: 1.5; }
 .fp-base .fp-mark { font-size: 11px; }
+.fp-ghost span.is-above { transform: translate(-50%, -100%); }
+.fp-ghost i { position: absolute; transform: translate(-50%, -50%); border: 2px solid #4374dc; background: rgba(79, 127, 224, 0.35); }

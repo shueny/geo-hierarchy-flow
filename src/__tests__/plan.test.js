@@ -45,7 +45,6 @@ describe("racks", () => {
   it("need a range, their own area and free floor", () => {
     expect(placeRack(seed, n, n.rackIds[0], r(18, 2, 0, 0)).error).toBe("plan.noZone");
     expect(placeRack(plan, n, n.rackIds[0], r(5, 9, 0, 0)).error).toBe("plan.outOfZone");
-    expect(placeRack(seed, b, b.rackIds[5], r(4.8, 13.2, 0, 0)).error).toBe("plan.onRack");
     const beside = setZone({ ...EMPTY_PLAN, floor: DEMO_FLOOR }, n, r(6, 9, 6, 6)).plan;
     expect(placeRack(beside, n, n.rackIds[0], r(8.1, 10.2, 0, 0)).error).toBe("plan.blocked"); // the column on axis 2-B
   });
@@ -92,6 +91,21 @@ describe("rack groups", () => {
     const moved = moveItems(seed, { [a.rackIds[0]]: { x: x + units(4.2) + 5, y: y + 9 } }, areaOf).plan; // roughly over cell 8
     expect(nr(moved, a.rackIds[0])).toBe("A8");
     expect(a.rackIds.slice(1).map((id) => nr(moved, id))).toEqual(a.rackIds.slice(1).map((id) => nr(seed, id)));
+  });
+  it("insert: the racks from that cell on move one to the right", () => {
+    const [r1, r2, r3, r4, r5, r6] = b.rackIds; // B1–B4 stand, B5–B8 are empty
+    const cell = (k) => ({ x: units(4.8 + 0.6 * (k - 1)), y: units(13.2) });
+    const front = placeRack(seed, b, r6, cell(1));
+    expect(front.pushed).toBe(4);
+    expect([r6, r1, r2, r3, r4].map((id) => nr(front.plan, id))).toEqual(["B1", "B2", "B3", "B4", "B5"]);
+    const back = placeRack(front.plan, b, r4, cell(2)); // from B5 to B2: only the ones between move
+    expect([r6, r4, r1, r2, r3].map((id) => nr(back.plan, id))).toEqual(["B1", "B2", "B3", "B4", "B5"]);
+    const gap = placeRack(seed, b, r5, cell(6)).plan; // B5 stays empty and takes up the push
+    expect(nr(placeRack(gap, b, r6, cell(1)).plan, r5)).toBe("B6");
+  });
+  it("don't push a rack out of its row", () => {
+    const short = updateGroup(seed, "g2", { cols: 4 }, areaOf).plan;
+    expect(placeRack(short, b, b.rackIds[4], { x: units(4.8), y: units(13.2) }).error).toBe("plan.noRoomRight");
   });
   it("take their racks along, or stay", () => {
     const g = seed.groups[1];

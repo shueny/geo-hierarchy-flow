@@ -27,6 +27,8 @@ A rack group (A, B, …) is a block of 0.6 × 1.2 m cells numbered 1…N, left t
 - numbering the racks instead would renumber a whole row whenever one rack leaves, and an empty cell would have no number;
 - storing "A6" would go stale when the group is renamed or resized.
 
+Dropping a rack on a taken cell inserts it: the racks there move one cell right, up to the first gap. A full row refuses, rather than pushing a rack out of its group or onto the next row.
+
 Resizing a group's row length does renumber its later rows. Racks outside every group stand on any grid cell, without a number.
 
 ## Price

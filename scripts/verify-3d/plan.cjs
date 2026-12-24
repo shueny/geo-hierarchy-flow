@@ -110,7 +110,7 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
 
   // —— box selection, elements ——
   await drag(await at(3, 12.6), await at(8.3, 14.2));
-  await check("dragging a box selects exactly the row of four", await until(async () => (await page.locator(".fp-props").innerText()).includes("已選取 4 項")), (await page.locator(".fp-props").innerText()).trim());
+  await check("dragging a box selects exactly the row of four", await until(async () => (await page.locator(".fp-props").innerText()).includes("已選取 4 項")), (await page.locator(".fp-canvas .is-selected").allInnerTexts()).join(" ").replace(/\n/g, "/"));
   const block = await page.locator(".fp-parts button", { hasText: "區塊" }).boundingBox();
   await drag({ x: block.x + 20, y: block.y + 10 }, await at(21, 16));
   await page.locator(".fp-props input").fill("備品區");
@@ -139,6 +139,25 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   // —— groups and numbers, on a floor that starts empty ——
   const num = (id) => page.locator(`[data-id="${id}"] .fp-rack b`).innerText().catch(() => null);
   await check("racks in a group carry its numbers", (await num("TPE1-A-R06")) === "A6" && (await num("TPE1-A-R07")) === "A9");
+  // —— inserting: the others make room to the right ——
+  const rowB = async () => (await Promise.all(["06", "01", "02", "03", "04"].map((i) => num(`TPE1-B-R${i}`)))).join();
+  const b1 = await middle("TPE1-B-R01");
+  const chip6 = await area("B 機房").locator(".fp-chip", { hasText: "R-B06" }).boundingBox();
+  await drag({ x: chip6.x + 8, y: chip6.y + 8 }, b1, false);
+  const width = (await box("TPE1-B-R01")).width;
+  await check("[insert] while carried, the row already opens up", await until(async () => Math.abs((await middle("TPE1-B-R01")).x - b1.x - width) < 2));
+  await shot("insert");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await check("[insert] Escape closes it again", await until(async () => Math.abs((await middle("TPE1-B-R01")).x - b1.x) < 1) && !(await page.locator('[data-id="TPE1-B-R06"]').count()));
+  await drag({ x: chip6.x + 8, y: chip6.y + 8 }, b1);
+  await check("[insert] dropped on B1 it is B1, and the rest are B2–B5", await until(async () => (await rowB()) === "B1,B2,B3,B4,B5"), await rowB());
+  await drag(await middle("TPE1-B-R04"), await middle("TPE1-B-R01"));
+  await check("[insert] a rack from the same row goes in between", await until(async () => (await num("TPE1-B-R04")) === "B2" && (await num("TPE1-B-R01")) === "B3" && (await num("TPE1-B-R03")) === "B5"), await rowB());
+  await page.locator('[data-id="TPE1-B-R01"]').click({ modifiers: ["Shift"] });
+  await page.locator('[data-id="TPE1-B-R06"]').click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await check("cancelled racks are no longer selected", await until(async () => !(await page.locator('[data-id="TPE1-B-R06"]').count())) && (await page.locator(".fp-props").innerText()).includes("2 項"), (await page.locator(".fp-props h2").innerText()));
   await page.locator(".fp-floors button", { hasText: "2F" }).click();
   await check("the other floor has its own areas", (await page.locator(".fp-area").count()) === 1 && (await page.locator(".fp-area").innerText()).includes("C 機房"));
   const field = (name) => page.locator(".fp-row", { hasText: name }).locator("input");

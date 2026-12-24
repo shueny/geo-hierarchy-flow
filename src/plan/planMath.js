@@ -134,10 +134,35 @@ const settle = (plan, { x, y, rot = 0 }) => {
   return { x: g.x + col * CELL.w, y: g.y + row * CELL.h, rot: rot % 2 ? 0 : rot };
 };
 
+// Racks standing in the way of `id` move right until they touch it, and push on the ones behind them
+// up to the first gap. → { racks, pushed: [ids] }
+const pushRight = (plan, id) => {
+  const racks = { ...plan.racks };
+  const pushed = new Set();
+  const queue = [id];
+  while (queue.length) {
+    const by = queue.shift();
+    const box = rackBox(racks[by]);
+    if (box.x > plan.floor.w) break; // out of the room: the caller refuses it
+    Object.keys(racks).forEach((other) => {
+      if (other === by || other === id || !overlaps(rackBox(racks[other]), box)) return;
+      racks[other] = { ...racks[other], x: box.x + box.w };
+      pushed.add(other);
+      queue.push(other);
+    });
+  }
+  return { racks, pushed: [...pushed] };
+};
+
+/** Stands one rack at a spot. If it is taken, the racks there make room to the right ({ pushed }: how many). */
 export const placeRack = (plan, area, rackId, at) => {
   const spot = settle(plan, at);
-  const error = rackError(plan, area, rackId, spot);
-  return error ? { error } : { plan: { ...plan, racks: { ...plan.racks, [rackId]: spot } } };
+  const error = rackError({ ...plan, racks: {} }, area, rackId, spot);
+  if (error) return { error };
+  const { racks, pushed } = pushRight({ ...plan, racks: { ...plan.racks, [rackId]: spot } }, rackId);
+  const next = { ...plan, racks };
+  const refused = pushed.some((id) => rackError(next, area, id, racks[id]) || cellOf(plan, id)?.group.id !== cellOf(next, id)?.group.id);
+  return refused ? { error: "plan.noRoomRight" } : { plan: next, pushed: pushed.length };
 };
 
 /** Placing a rack without dragging: the lowest free number in the area's groups, else the first free floor. */
