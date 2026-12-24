@@ -247,7 +247,7 @@ p { margin: 2px 0 0; }
 
 /* ── region map ── */
 .is-hidden { display: none; }
-.region__bar { position: absolute; z-index: 30; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.region__bar { min-width: 190px; position: absolute; z-index: 30; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .region__bar select { max-width: 170px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
 .region__note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 .region__credit { position: absolute; z-index: 30; right: calc(var(--inset, 0px) + 8px); bottom: 6px; font-size: 11px; color: var(--muted); pointer-events: none; }
@@ -501,3 +501,5 @@ p { margin: 2px 0 0; }
 .tp-key--down { border-color: #d3364a; border-top-style: dashed; }
 .tp-changes { margin: 0 0 16px; padding-left: 18px; display: grid; gap: 4px; }
 .tp-one { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* React Flow leaves this over a box selection, where it blocks clicks on single items; they drag together without it */
+.fp .react-flow__nodesselection { display: none; }

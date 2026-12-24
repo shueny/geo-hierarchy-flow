@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Globe, Legend, ModeToggle } from "../App";
 import { ALL_SITES, UNPLACED_SITES } from "../data/sites";
 import { useLang } from "../i18n";
+import CountryNav from "../region/CountryNav";
 import RegionMap from "../region/RegionMap";
-import { countryName, hasSecondLevel, placeAt, pointInside, regionsInAddress } from "../region/regionData";
+import { countryName, placeAt, pointInside, regionsInAddress } from "../region/regionData";
 import { useRegionMaps } from "../region/useRegionMaps";
 import { readPlacements, savePlacements } from "./placements";
 import { useDragToMap } from "./useDragToMap";
@@ -43,7 +44,7 @@ const PlacementLayout = () => {
   const { maps } = useRegionMaps();
   const [placements, setPlacements] = useState(() => readPlacements(SITES.map((s) => s.id)));
   const [mode, setMode] = useState("2d");
-  const [view, setView] = useState({ countryId: "TW", regionId: null });
+  const [country, setCountry] = useState("TW"); // shown by the region map
   const [selectedId, setSelectedId] = useState(null);
   const [focusId, setFocusId] = useState(null);
   const [notice, setNotice] = useState(null); // { text, undo }
@@ -69,20 +70,17 @@ const PlacementLayout = () => {
     const { countryId, regions } = placeAt(maps, point.lng, point.lat);
     return regions.length ? nameOf(countryId, regions) : t("place.noRegion");
   };
-  const levelOf = (countryId, regions) => ({ countryId, regionId: hasSecondLevel(countryId) ? regions[0]?.id ?? null : null });
 
   const place = (id, point) => {
     const site = sites.find((s) => s.id === id);
     if (!point) { setNotice({ text: t("place.missed", { name: pick(site.name) }) }); return; }
     const found = maps ? placeAt(maps, point.lng, point.lat) : { countryId: null, regions: [] };
-    const countryId = found.countryId ?? (inRegions ? view.countryId : null);
+    const countryId = found.countryId ?? (inRegions ? country : null);
     const before = placements;
     setPlacements({ ...placements, [id]: { lng: point.lng, lat: point.lat, countryId } });
     setSelectedId(id);
-    // keep the pin in sight when it left the region on screen
-    if (inRegions && (countryId !== view.countryId || (view.regionId && found.regions[0]?.id !== view.regionId))) {
-      setView(levelOf(countryId, found.regions));
-    }
+    // keep the marker in sight when it left the country on screen
+    if (inRegions) setCountry(countryId);
     setNotice({
       text: t("place.done", { name: pick(site.name), where: maps ? spot(point) : `${point.lat.toFixed(3)}, ${point.lng.toFixed(3)}` }),
       undo: () => { setPlacements(before); setNotice(null); },
@@ -94,15 +92,15 @@ const PlacementLayout = () => {
     onDrop: place,
   });
   const over = drag?.point && maps ? placeAt(maps, drag.point.lng, drag.point.lat) : null;
-  const targetId = over?.regions[view.regionId ? 1 : 0]?.id;
+  const targetId = over?.regions[0]?.id;
   const dragged = drag && sites.find((s) => s.id === drag.id);
 
   const open = (site) => {
     setSelectedId(site.id);
     if (!inRegions) setFocusId(site.id);
-    else if (site.countryId) setView(levelOf(site.countryId, site.regions ?? []));
+    else if (site.countryId) setCountry(site.countryId);
   };
-  const visit = (countryId, regions) => { setMode("region"); setView(levelOf(countryId, regions)); };
+  const visit = (countryId) => { setMode("region"); setCountry(countryId); };
 
   return (
     <div className="grid-d">
@@ -119,7 +117,7 @@ const PlacementLayout = () => {
               return (
                 <Card
                   key={s.id} site={s} title={pick(s.name)} selected={s.id === selectedId} dragging={drag?.id === s.id}
-                  onOpen={() => { setSelectedId(s.id); visit(s.countryId, hint); }} onGrab={grab}
+                  onOpen={() => { setSelectedId(s.id); visit(s.countryId); }} onGrab={grab}
                   detail={<span className="muted small">{s.address}</span>}
                 >
                   {/* drag it, or press it to use the place the address names (the way in without a mouse) */}
@@ -127,7 +125,7 @@ const PlacementLayout = () => {
                     type="button" className="place-card__pin" disabled={!maps}
                     title={last ? t("place.pinHint", { where: nameOf(s.countryId, hint) }) : t("place.howto")}
                     aria-label={last ? t("place.putIn", { name: pick(s.name), where: nameOf(s.countryId, hint) }) : t("place.howto")}
-                    onClick={() => { if (last) { visit(s.countryId, hint); place(s.id, pointInside(last)); } }}
+                    onClick={() => { if (last) { visit(s.countryId); place(s.id, pointInside(last)); } }}
                   >
                     <PushPin />
                   </button>
@@ -158,11 +156,12 @@ const PlacementLayout = () => {
         <div className={`place-map${drag ? " is-dropping" : ""}`}>
           <Globe
             mode={inRegions ? "2d" : mode} sites={placed} selectedId={selectedId} focusId={focusId} onSelect={setSelectedId}
-            soloId={selectedId} onOpenCountry={(countryId) => visit(countryId, [])} pickRef={globePick} onGrab={grab} className={`globe--tall${inRegions ? " is-hidden" : ""}`}
+            soloId={selectedId} onOpenCountry={visit} pickRef={globePick} onGrab={grab} className={`globe--tall${inRegions ? " is-hidden" : ""}`}
           />
+          {!inRegions && <CountryNav sites={placed} onCountry={visit} />}
           {inRegions && (
             <RegionMap
-              view={view} setView={setView} sites={placed} selectedId={selectedId} targetId={targetId}
+              countryId={country} onCountry={setCountry} sites={placed} selectedId={selectedId} targetId={targetId}
               soloId={selectedId} showNames onSelect={setSelectedId} onWorld={() => setMode("2d")} pickRef={regionPick} onGrab={grab}
             />
           )}

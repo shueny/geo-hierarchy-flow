@@ -1,4 +1,4 @@
-// A flat country (or county) seen from above, in the same greys as the world map.
+// A flat country seen from above, in the same greys as the world map.
 // Draws what it is given; navigation is RegionMap's, markers are markers/MarkerLayer's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -35,13 +35,12 @@ const outline = (polygons) => {
   return new BufferGeometry().setAttribute("position", new Float32BufferAttribute(at, 3));
 };
 
-const Block = ({ region, block, lineMaterial, active, showLabel, drillable, onHover, onOpen }) => (
+const Block = ({ region, block, lineMaterial, active, showLabel, onHover }) => (
   <group>
     <mesh
       geometry={block.fill}
       onPointerOver={(e) => { e.stopPropagation(); onHover(region.id); }}
       onPointerOut={() => onHover(null)}
-      onClick={(e) => { e.stopPropagation(); if (e.delta <= 5 && drillable) onOpen(region.id); }}
     >
       <meshBasicMaterial color={active ? LAND_ACTIVE : LAND} toneMapped={false} />
     </mesh>
@@ -54,7 +53,7 @@ const Block = ({ region, block, lineMaterial, active, showLabel, drillable, onHo
   </group>
 );
 
-const Scene = ({ regions, targetId, drillable, showNames, inset, onOpen, pickRef, markersRef }) => {
+const Scene = ({ regions, targetId, showNames, inset, pickRef, markersRef }) => {
   const [hoverId, setHoverId] = useState(null);
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
@@ -117,8 +116,6 @@ const Scene = ({ regions, targetId, drillable, showNames, inset, onOpen, pickRef
     return () => { pickRef.current = null; };
   }, [pickRef, gl, camera, fromPlan]);
 
-  useEffect(() => { gl.domElement.style.cursor = hoverId && drillable ? "pointer" : ""; }, [gl, hoverId, drillable]);
-
   const byId = new Map(regions.map((r) => [r.id, r]));
   return (
     <>
@@ -126,8 +123,8 @@ const Scene = ({ regions, targetId, drillable, showNames, inset, onOpen, pickRef
         {blocks.map((b) => byId.has(b.id) && (
           <Block
             key={b.id} region={byId.get(b.id)} block={b} lineMaterial={lineMaterial}
-            active={b.id === (targetId ?? hoverId)} showLabel={showNames && blocks.length <= MAX_LABELS} drillable={drillable}
-            onHover={setHoverId} onOpen={onOpen}
+            active={b.id === (targetId ?? hoverId)} showLabel={showNames && blocks.length <= MAX_LABELS}
+            onHover={setHoverId}
           />
         ))}
       </group>

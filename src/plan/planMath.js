@@ -48,6 +48,9 @@ export const PARTS = {
 
 export const EMPTY_PLAN = { floor: { w: units(6), h: units(6), grid: units(0.6) }, zones: {}, groups: [], racks: {}, parts: [] };
 
+/** Cells = metres ÷ cell size, rounded up: the last cell of a row may be a partial one. */
+export const gridCount = ({ w, h, grid }) => ({ cols: Math.ceil(w / grid), rows: Math.ceil(h / grid) });
+
 const snap = (plan, v) => Math.round(v / plan.floor.grid) * plan.floor.grid;
 const roomOf = (plan) => ({ x: 0, y: 0, w: plan.floor.w, h: plan.floor.h });
 const builtIn = (plan) => (plan.floor.base === "demo" ? { rooms: BASE.rooms, solid: [...BASE_COLUMNS, ...BASE.cracs] } : { rooms: [], solid: [] });
@@ -77,9 +80,12 @@ export const cellOf = (plan, rackId) => {
 
 /** Two corners in any order → a snapped rectangle. */
 export const rectFrom = (plan, a, b) => {
-  const x = snap(plan, Math.min(a.x, b.x));
-  const y = snap(plan, Math.min(a.y, b.y));
-  return { x, y, w: snap(plan, Math.max(a.x, b.x)) - x, h: snap(plan, Math.max(a.y, b.y)) - y };
+  // the far wall counts as a grid line: with a partial last cell the grid itself stops short of it
+  const line = (v, wall) => (Math.abs(v - wall) <= Math.abs(v - snap(plan, v)) ? wall : snap(plan, v));
+  const { w, h } = plan.floor;
+  const x = line(Math.min(a.x, b.x), w);
+  const y = line(Math.min(a.y, b.y), h);
+  return { x, y, w: line(Math.max(a.x, b.x), w) - x, h: line(Math.max(a.y, b.y), h) - y };
 };
 
 const without = (obj, ids) => Object.fromEntries(Object.entries(obj).filter(([id]) => !ids.includes(id)));
@@ -251,6 +257,15 @@ export const addPart = (plan, id, kind, middle, areaOf) => {
 
 export const updatePart = (plan, id, change, areaOf) =>
   checkAll({ ...plan, parts: plan.parts.map((p) => (p.id === id ? inside(plan, { ...p, ...change }) : p)) }, areaOf);
+
+/** Exact size of a part in plan units, not tied to the grid: columns rarely are. */
+export const sizePart = (plan, id, { w, h }, areaOf) => {
+  const part = plan.parts.find((p) => p.id === id);
+  const size = { w: w ?? part.w, h: h ?? part.h };
+  if (![size.w, size.h].every((v) => v >= units(0.1))) return { error: "plan.badPart" };
+  if (part.x + size.w > plan.floor.w || part.y + size.h > plan.floor.h) return { error: "plan.partOutside" };
+  return checkAll({ ...plan, parts: plan.parts.map((p) => (p.id === id ? { ...p, ...size } : p)) }, areaOf);
+};
 
 /** Moves racks, parts and groups together: all of them, or none. A group takes its racks along. moves = { [id]: { x, y } } */
 export const moveItems = (plan, moves, areaOf) => {

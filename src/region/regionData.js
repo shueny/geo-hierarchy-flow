@@ -30,12 +30,7 @@ export const statesObject = (world) => Object.values(world.objects)[0];
 const OFF_MAP = new Set(["Alaska", "Hawaii"]);
 
 const twCounties = (tw) =>
-  shape(tw, tw.objects.counties.geometries, (p) => ({ id: p.COUNTYCODE, name: { en: p.COUNTYENG, zh: p.COUNTYNAME } }));
-
-export const twTowns = (tw, countyId) =>
-  shape(tw, tw.objects.towns.geometries.filter((g) => g.properties.COUNTYCODE === countyId), (p) => ({
-    id: p.TOWNCODE, name: { en: p.TOWNENG, zh: p.TOWNNAME },
-  }));
+  shape(tw, tw.objects.counties.geometries, (p) => ({ id: p.COUNTYCODE, name: { en: p.COUNTYENG, zh: p.COUNTYNAME.replace("臺", "台") } }));
 
 // Shapes are asked for on every pointer move while dragging, so each list is built once per map file.
 const memo = new WeakMap();
@@ -63,18 +58,10 @@ export const countryRegions = ({ world, tw }, countryId) =>
       naturalEarth,
     ));
 
-/** Only Taiwan ships a second level so far. */
-export const hasSecondLevel = (countryId) => countryId === "TW";
-
-export const townsOf = ({ tw }, countyId) => once(tw, countyId, () => twTowns(tw, countyId));
-
-/** Coordinates → administrative regions, largest first: [台北市, 松山區]. */
+/** Coordinates → [state or county], or [] outside the country. Taiwan stops at the county too, by design. */
 export const regionsAt = (maps, { countryId, lng, lat }) => {
-  const first = locate(countryRegions(maps, countryId), lng, lat);
-  if (!first) return [];
-  if (!hasSecondLevel(countryId)) return [first];
-  const second = locate(townsOf(maps, first.id), lng, lat);
-  return second ? [first, second] : [first];
+  const found = locate(countryRegions(maps, countryId), lng, lat);
+  return found ? [found] : [];
 };
 
 /** Any point on earth → { countryId, regions }; countryId is null at sea. */
@@ -86,17 +73,14 @@ export const placeAt = (maps, lng, lat) => {
   return state ? { countryId: state.countryId, regions: [state] } : { countryId: null, regions: [] };
 };
 
-/** Matches region names inside an address: "桃園市龜山區…" → [桃園市, 龜山區]. */
+/** The state or county an address names: "桃園市龜山區…" → [桃園市]. */
 export const regionsInAddress = (maps, countryId, address) => {
   const text = address.replaceAll("臺", "台").toLowerCase();
-  const find = (list) => list.find((r) => [r.name.zh, r.name.en].some((n) => n && text.includes(n.toLowerCase())));
-  const first = find(countryRegions(maps, countryId));
-  if (!first) return [];
-  const second = hasSecondLevel(countryId) ? find(townsOf(maps, first.id)) : null;
-  return second ? [first, second] : [first];
+  const found = countryRegions(maps, countryId).find((r) => [r.name.zh, r.name.en].some((n) => n && text.includes(n.toLowerCase())));
+  return found ? [found] : [];
 };
 
-/** A point well inside a region, for "put it in this district" without dragging. */
+/** A point well inside a region, for placing a site without dragging. */
 export const pointInside = (region) => {
   const [lng, lat] = labelPoint(polygonsOf(region.geometry));
   return { lng, lat };
@@ -115,4 +99,4 @@ export const countryName = (id, lang) => {
 };
 
 export const loadRegionMaps = () =>
-  Promise.all([loadMap("world-states"), loadMap("tw-towns")]).then(([world, tw]) => ({ world, tw }));
+  Promise.all([loadMap("world-states"), loadMap("tw-counties")]).then(([world, tw]) => ({ world, tw }));

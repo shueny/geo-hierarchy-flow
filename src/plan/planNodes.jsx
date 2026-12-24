@@ -1,7 +1,7 @@
 // What React Flow draws on the floor plan. Nodes only draw; every rule is in planMath.js.
 import { NodeResizer } from "@xyflow/react";
 import { useLang } from "../i18n";
-import { BASE, BASE_COLUMNS, CELL, M } from "./planMath";
+import { BASE, BASE_COLUMNS, CELL, gridCount, M } from "./planMath";
 
 const PAD = 70; // room for axis bubbles and dimensions
 export const frameOf = (floor) => ({ x: -PAD, y: -PAD, w: floor.w + PAD * 2, h: floor.h + PAD * 2 });
@@ -16,17 +16,19 @@ const Door = ({ x, y, size = 1.2 * M, turn = 0 }) => (
 // Numbers on both sides: letters would read like the groups' own "A1".
 const PlainRoom = ({ floor, grid }) => {
   const { w, h, grid: g, image } = floor;
-  const marks = (length) => Array.from({ length: Math.floor(length / g) }, (_, i) => i);
+  const { cols, rows } = gridCount(floor);
+  const upTo = (n) => Array.from({ length: n }, (_, i) => i);
+  const mid = (i, length) => (i * g + Math.min(length, (i + 1) * g)) / 2; // of a cell, the last one may be cut
   const every = Math.max(1, Math.ceil(16 / g)); // don't let labels run into each other
   return (
     <>
       <rect x="0" y="0" width={w} height={h} fill="#fff" />
       {image && <image href={image} x="0" y="0" width={w} height={h} preserveAspectRatio="none" />}
-      {grid && marks(w).map((i) => <path key={`x${i}`} d={`M${i * g} 0 V${h}`} className="fp-gridline" />)}
-      {grid && marks(h).map((i) => <path key={`y${i}`} d={`M0 ${i * g} H${w}`} className="fp-gridline" />)}
+      {grid && upTo(cols).map((i) => <path key={`x${i}`} d={`M${i * g} 0 V${h}`} className="fp-gridline" />)}
+      {grid && upTo(rows).map((i) => <path key={`y${i}`} d={`M0 ${i * g} H${w}`} className="fp-gridline" />)}
       <rect x="0" y="0" width={w} height={h} className="fp-plain" />
-      {marks(w).filter((i) => i % every === 0).map((i) => <text key={`c${i}`} x={(i + 0.5) * g} y="-10" className="fp-mark">{i + 1}</text>)}
-      {marks(h).filter((i) => i % every === 0).map((i) => <text key={`r${i}`} x="-16" y={(i + 0.5) * g + 4} className="fp-mark">{i + 1}</text>)}
+      {upTo(cols).filter((i) => i % every === 0).map((i) => <text key={`c${i}`} x={mid(i, w)} y="-10" className="fp-mark">{i + 1}</text>)}
+      {upTo(rows).filter((i) => i % every === 0).map((i) => <text key={`r${i}`} x="-16" y={mid(i, h) + 4} className="fp-mark">{i + 1}</text>)}
     </>
   );
 };

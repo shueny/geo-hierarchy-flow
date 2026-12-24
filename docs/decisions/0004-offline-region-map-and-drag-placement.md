@@ -4,7 +4,7 @@ Status: accepted for the demo (Dec 2026)
 
 ## Context
 
-Sites have to be shown on, and dragged onto, a world map down to state / county / district, on networks without internet access. Boundaries therefore ship with the app (`public/maps`) and no map service is called.
+Sites have to be shown on, and dragged onto, a world map down to state or county, on networks without internet access. Boundaries therefore ship with the app (`public/maps`) and no map service is called.
 
 ## Region map
 
@@ -29,7 +29,7 @@ A drop is stored as longitude / latitude, never pixels, so pins survive resizing
 ## Price
 
 - JS 333.5 → 310.6 kB gzip (region map, placement and markers together): the bundled 110m country file is gone from the script. No new dependency.
-- Boundary files: 2.98 MB, 0.91 MB gzip, fetched once.
+- Boundary files: 2.61 MB, 0.8 MB gzip, fetched once.
 
 ## Pitfalls
 
@@ -40,5 +40,5 @@ A drop is stored as longitude / latitude, never pixels, so pins survive resizing
 ## Revisit when
 
 - street-level maps are needed → MapLibre with local tiles;
-- dozens of sites share a district → the merged ring's list needs search;
-- a second country needs districts → one file per country, loaded on opening it.
+- dozens of sites share a county → the merged ring's list needs search;
+- districts are wanted again (Taiwan had them until Dec 2026, dropped by request) → one file per country, loaded on opening it.

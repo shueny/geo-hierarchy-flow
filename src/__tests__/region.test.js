@@ -5,17 +5,17 @@ import { rayToLngLat, surfacePoint } from "../components/globeMath";
 import { parsePlacements } from "../placement/placements";
 import { clusterPoints, labelSides } from "../markers/markerLayout";
 import { ALL_SITES, COUNTRIES, UNPLACED_SITES, spaceUsed } from "../data/sites";
-import { countryRegions, placeAt, pointInside, regionsAt, regionsInAddress, twTowns } from "../region/regionData";
+import { countryRegions, placeAt, pointInside, regionsAt, regionsInAddress } from "../region/regionData";
 import { fitRegions, inRings, labelPoint } from "../region/regionMath";
 
 const read = (f) => JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url)));
-const maps = { world: read("world-states"), tw: read("tw-towns") };
+const maps = { world: read("world-states"), tw: read("tw-counties") };
 const names = (countryId, lng, lat) => regionsAt(maps, { countryId, lng, lat }).map((r) => r.name.zh);
 
 describe("locating coordinates without a network", () => {
-  it("finds Taiwan districts", () => {
-    expect(names("TW", 121.588, 25.083)).toEqual(["台北市", "內湖區"]);
-    expect(names("TW", 121.391, 25.078)).toEqual(["新北市", "林口區"]);
+  it("names Taiwan's counties, and stops there", () => {
+    expect(names("TW", 121.588, 25.083)).toEqual(["台北市"]);
+    expect(names("TW", 121.391, 25.078)).toEqual(["新北市"]);
   });
   it("falls back to the nearest region where the simplified coast misses the point", () => {
     expect(regionsAt(maps, { countryId: "US", lng: -73.98, lat: 40.78 })[0].name.en).toMatch(/New York|New Jersey/);
@@ -32,10 +32,6 @@ describe("region shapes", () => {
     expect(countryRegions(maps, "TW")).toHaveLength(22);
     expect(countryRegions(maps, "DE")).toHaveLength(16);
   });
-  it("lists Taipei's 12 districts", () => {
-    const taipei = countryRegions(maps, "TW").find((r) => r.name.zh === "台北市");
-    expect(twTowns(maps.tw, taipei.id)).toHaveLength(12);
-  });
   it("puts New Taipei's label inside New Taipei, not on Taipei", () => {
     const fit = fitRegions(countryRegions(maps, "TW"), 11, 7);
     const ntpc = fit.regions.find((r) => r.feature.name.zh === "新北市");
@@ -47,7 +43,7 @@ describe("region shapes", () => {
 describe("dropping a site", () => {
   it("knows country and regions anywhere on earth", () => {
     expect(placeAt(maps, 2.35, 48.86)).toMatchObject({ countryId: "FR", regions: [{ name: { en: "Île-de-France" } }] });
-    expect(placeAt(maps, 121.391, 25.078).regions.map((r) => r.name.zh)).toEqual(["新北市", "林口區"]);
+    expect(placeAt(maps, 121.391, 25.078).regions.map((r) => r.name.zh)).toEqual(["新北市"]);
     expect(placeAt(maps, 44.06, 9.56).countryId).toBe("Somaliland"); // no ISO code
     expect(placeAt(maps, -30, 30)).toEqual({ countryId: null, regions: [] });
   });
@@ -76,9 +72,9 @@ describe("dropping a site", () => {
   });
   it("suggests a region from each address, with a point inside it", () => {
     const found = UNPLACED_SITES.map((s) => regionsInAddress(maps, s.countryId, s.address));
-    expect(found.map((p) => p.map((r) => r.name.zh))).toEqual([["桃園市", "龜山區"], ["巴伐利亞"]]);
-    const { lng, lat } = pointInside(found[0][1]);
-    expect(placeAt(maps, lng, lat).regions[1].name.zh).toBe("龜山區");
+    expect(found.map((p) => p.map((r) => r.name.zh))).toEqual([["桃園市"], ["巴伐利亞"]]);
+    const { lng, lat } = pointInside(found[0][0]);
+    expect(placeAt(maps, lng, lat).regions[0].name.zh).toBe("桃園市");
   });
   it("ignores broken or unknown saved placements", () => {
     expect(parsePlacements("{oops", ["A"])).toEqual({});

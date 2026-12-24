@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GlobeMap from "./components/GlobeMap";
 import HierarchyFlow from "./components/HierarchyFlow";
 import HallView from "./components/HallView";
+import CountryNav from "./region/CountryNav";
 import RegionMap from "./region/RegionMap";
 import SettingsLayout from "./settings/SettingsLayout";
 import { usePlans } from "./plan/usePlans";
@@ -92,14 +93,14 @@ const PANEL_PX = 376; // .world-panel plus its margins and the fold button
 const LayoutA = ({ mode, setMode, openDetail }) => {
   const { t } = useLang();
   const [siteId, setSiteId] = useState(null);
-  const [region, setRegion] = useState(null); // null = globe / 2D, else what the region map shows: { countryId, regionId }
+  const [region, setRegion] = useState(null); // null = globe / 2D, else the country the region map shows
   const [panel, setPanel] = useState(true);
   const wide = useMedia("(min-width: 1000px)"); // narrower, the panel goes below the map
   const roomy = useMedia("(min-width: 600px)"); // on a phone the rings shrink and the list below names the sites
   const inset = panel && wide ? PANEL_PX : 0;
-  const openCountry = (countryId) => { setSiteId(null); setRegion({ countryId, regionId: null }); };
+  const openCountry = (countryId) => { setSiteId(null); setRegion(countryId); };
   const changeMode = (m) => {
-    setRegion(m === "region" ? { countryId: findSite(siteId)?.countryId ?? "TW", regionId: null } : null);
+    setRegion(m === "region" ? findSite(siteId)?.countryId ?? "TW" : null);
     if (m !== "region") setMode(m);
   };
   return (
@@ -113,9 +114,10 @@ const LayoutA = ({ mode, setMode, openDetail }) => {
           mode={mode} selectedId={siteId} focusId={mode === "3d" ? siteId : null} onSelect={setSiteId} onOpenCountry={openCountry}
           compact={!roomy} inset={inset} className={`globe--full${region ? " is-hidden" : ""}`}
         />
+        {!region && <CountryNav sites={ALL_SITES} onCountry={openCountry} />}
         {region && (
           <RegionMap
-            view={region} setView={setRegion} sites={ALL_SITES} selectedId={siteId} onSelect={setSiteId}
+            countryId={region} onCountry={openCountry} sites={ALL_SITES} selectedId={siteId} onSelect={setSiteId}
             onWorld={() => setRegion(null)} inset={inset} className="globe--full"
           />
         )}
@@ -130,7 +132,7 @@ const LayoutA = ({ mode, setMode, openDetail }) => {
       {panel && (
         <WorldPanel
           site={findSite(siteId)} onBack={() => setSiteId(null)} onOpenHall={(hall) => openDetail("room", hall)}
-          onPick={(s) => { setSiteId(s.id); if (mode !== "3d" || region) setRegion({ countryId: s.countryId, regionId: null }); }}
+          onPick={(s) => { setSiteId(s.id); if (mode !== "3d" || region) setRegion(s.countryId); }}
         />
       )}
     </section>

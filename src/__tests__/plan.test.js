@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { areasOf, floorKey, floorsOf, PLAN_SITES, seedPlan, upgradePlan } from "../plan/planData";
 import {
-  addGroup, addPart, alignRow, cellOf, contains, countChanges, DEMO_FLOOR, EMPTY_PLAN, freeSpot, moveItems, nextName, placeRack, rackBox, rackError, rectFrom, removeItems, setFloor,
-  setZone, turnRack, units, updateGroup, zoneError,
+  addGroup, addPart, alignRow, cellOf, contains, countChanges, DEMO_FLOOR, EMPTY_PLAN, freeSpot, gridCount, moveItems, nextName, placeRack, rackBox, rackError, rectFrom, removeItems, setFloor,
+  setZone, sizePart, turnRack, units, updateGroup, zoneError,
 } from "../plan/planMath";
 
 const site = PLAN_SITES[0];
@@ -144,4 +144,29 @@ describe("floor settings", () => {
     expect(old.floor).toEqual(DEMO_FLOOR);
     expect(old.groups).toEqual([]);
   });
+});
+
+describe("grid count", () => {
+  const count = (w, h, grid) => { const { cols, rows } = gridCount({ w: units(w), h: units(h), grid: units(grid) }); return [cols, rows]; };
+  it("is metres ÷ cell size, rounded up", () => {
+    expect(count(6, 6, 0.6)).toEqual([10, 10]);
+    expect(count(6.1, 6, 0.6)).toEqual([11, 10]);
+    expect(count(33.6, 21.6, 0.6)).toEqual([56, 36]);
+    expect(count(10, 7, 0.8)).toEqual([13, 9]);
+  });
+  it("lets a range reach the wall through a partial last cell", () => {
+    const plan = { ...EMPTY_PLAN, floor: { w: units(6.1), h: units(6), grid: units(0.6) } };
+    expect(rectFrom(plan, { x: 0, y: 0 }, { x: units(6.09), y: units(3) })).toEqual({ x: 0, y: 0, w: units(6.1), h: units(3) });
+  });
+});
+
+it("a column takes any size that fits and blocks no rack", () => {
+  const plan = addPart(seed, "c", "column", { x: units(20), y: units(14) }, areaOf).plan;
+  const sized = sizePart(plan, "c", { w: units(0.45), h: units(0.9) }, areaOf).plan.parts.at(-1);
+  expect([sized.w, sized.h]).toEqual([units(0.45), units(0.9)]);
+  expect(sizePart(plan, "c", { w: 0 }, areaOf).error).toBe("plan.badPart");
+  expect(sizePart(plan, "c", { w: units(20) }, areaOf).error).toBe("plan.partOutside");
+  const near = addPart(seed, "d", "column", { x: units(11.1), y: units(13.5) }, areaOf).plan; // right of group B
+  const stood = placeRack(near, b, b.rackIds[4], { x: units(12), y: units(13.2) }).plan;
+  expect(sizePart(stood, "d", { w: units(1.8) }, areaOf).error).toBe("plan.blocked");
 });

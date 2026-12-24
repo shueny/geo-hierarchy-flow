@@ -111,12 +111,27 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   // —— box selection, elements ——
   await drag(await at(3, 12.6), await at(8.3, 14.2));
   await check("dragging a box selects exactly the row of four", await until(async () => (await page.locator(".fp-props").innerText()).includes("已選取 4 項")), (await page.locator(".fp-canvas .is-selected").allInnerTexts()).join(" ").replace(/\n/g, "/"));
+  const pair = [await box("TPE1-B-R01"), await box("TPE1-B-R04")];
+  await drag(await middle("TPE1-B-R01"), { x: pair[0].x + pair[0].width * 3.5, y: pair[0].y + pair[0].height / 2 });
+  await page.waitForTimeout(400);
+  await check("the selected row moves as one", Math.abs((await box("TPE1-B-R04")).x - pair[1].x - pair[0].width * 3) < 3);
+  await drag(await middle("TPE1-B-R01"), { x: pair[0].x + pair[0].width / 2, y: pair[0].y + pair[0].height / 2 }); // and back
+  await page.waitForTimeout(400);
+  await page.locator('[data-id="TPE1-B-R02"]').click();
+  await check("after a box selection, a click still picks one rack", await until(async () => (await page.locator(".fp-props h2").innerText()).includes("R-B02")));
   const block = await page.locator(".fp-parts button", { hasText: "區塊" }).boundingBox();
   await drag({ x: block.x + 20, y: block.y + 10 }, await at(21, 16));
-  await page.locator(".fp-props input").fill("備品區");
+  await page.locator(".fp-field", { hasText: "區塊名稱" }).locator("input").fill("備品區");
   await check("a block can be dragged in and named", await until(() => page.locator(".fp-part--block", { hasText: "備品區" }).count()));
   await page.locator(".fp-parts button", { hasText: "柱子" }).click();
   await check("clicking an element adds it to the plan", await until(() => page.locator(".fp-part--column").count()));
+  const sized = page.locator(".fp-row", { hasText: "寬 m" }).locator("input");
+  await sized.fill("0.9");
+  await sized.press("Enter");
+  await page.locator(".fp-row", { hasText: "深 m" }).locator("input").fill("0.45");
+  await page.locator(".fp-row", { hasText: "深 m" }).locator("input").press("Enter");
+  await check("a column takes the size typed in", await until(async () => { const c = await page.locator(".fp-part--column").boundingBox(); return Math.abs(c.width / c.height - 2) < 0.1; }));
+  await page.locator(".fp-part--column").click();
   await page.keyboard.press("Delete");
   await check("Delete removes the selected element", await until(async () => !(await page.locator(".fp-part--column").count())));
   await shot("edited");
@@ -162,6 +177,10 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   await check("the other floor has its own areas", (await page.locator(".fp-area").count()) === 1 && (await page.locator(".fp-area").innerText()).includes("C 機房"));
   const field = (name) => page.locator(".fp-row", { hasText: name }).locator("input");
   await check("an empty floor is 6 × 6 m, 10 × 10 cells", (await page.locator(".fp-props").innerText()).includes("10 × 10 格"));
+  await field("機房寬").fill("6.1");
+  await field("機房寬").press("Enter");
+  await check("a started cell counts: 6.1 m makes 11", await until(async () => (await page.locator(".fp-props").innerText()).includes("11 × 10 格")));
+  await shot("partial");
   await field("機房寬").fill("12");
   await field("機房寬").press("Enter");
   await check("a wider room has more cells", await until(async () => (await page.locator(".fp-props").innerText()).includes("20 × 10 格")));

@@ -149,11 +149,11 @@ const drag = async (from, to, release = true) => {
 
   // —— a card is also a button ——
   await card("台北一號機房").locator(".place-card__main").click();
-  await check("clicking a card opens its county", await until(async () => (await page.locator(".region-label").allInnerTexts()).includes("內湖區")));
-  await page.waitForTimeout(1500);
-  const neihu = await middle(page.locator(".region-label", { hasText: "內湖區" }));
-  await drag(await middle(card("桃園機房").locator(".place-card__title")), neihu);
-  await check("[districts] drops into a single district", await until(async () => (await notice()).includes("台北市・內湖區")), await notice());
+  await check("clicking a card shows its country", await until(async () => (await page.locator(".region-label").allInnerTexts()).includes("花蓮縣")));
+  await page.waitForTimeout(500);
+  const yilan = await middle(page.locator(".region-label", { hasText: "宜蘭縣" }));
+  await drag(await middle(card("桃園機房").locator(".place-card__title")), yilan);
+  await check("[regions] Taiwan is named down to the county, no further", await until(async () => /台灣・宜蘭縣(\s|$)/.test(await notice())), (await notice()).replace(/\n/g, " "));
   await page.waitForTimeout(1000);
   await shot("district");
 
@@ -162,7 +162,7 @@ const drag = async (from, to, release = true) => {
   await page.evaluate(() => localStorage.removeItem("geo-hierarchy-flow.placements"));
   await page.goto(`${base}?layout=D`);
   await page.locator(".place-card", { hasText: "桃園機房" }).locator(".place-card__pin:enabled").press("Enter");
-  await check("[keyboard] Enter on a pin marks the district in the address", await until(async () => (await notice()).includes("桃園市・龜山區")));
+  await check("[keyboard] Enter on a pin marks the county in the address", await until(async () => (await notice()).includes("台灣・桃園市")));
   await page.evaluate((v) => localStorage.setItem("geo-hierarchy-flow.placements", JSON.stringify(v)), keepAll);
   await page.goto(`${base}?layout=D`);
   await page.waitForSelector(".place-card");
@@ -176,6 +176,12 @@ const drag = async (from, to, release = true) => {
   // —— start screen: world → Taiwan → site → 3D hall ——
   await page.goto(base);
   await page.waitForSelector(".marker__hit");
+  const nav = page.locator(".region__bar");
+  await check("[start] the world map asks for a country", (await nav.innerText()).includes("全球") && (await nav.locator("select option:checked").innerText()) === "請選擇國家");
+  await nav.locator("select").selectOption("DE");
+  await check("[start] choosing one opens it", await until(async () => (await marker("FRA1")) && (await nav.locator("select").inputValue()) === "DE"));
+  await nav.getByRole("button", { name: "全球" }).click();
+  await check("[start] and the world link leads back", await until(async () => (await nav.locator("select option:checked").innerText()) === "請選擇國家"));
   const group = page.locator(".marker", { hasText: "台灣｜4 機房" });
   await check("[start] Taiwan's four sites share one ring", await until(() => group.locator(".marker__hit").isVisible()));
   await shot("start");

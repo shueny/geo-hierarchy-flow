@@ -6,14 +6,14 @@ import { useLang } from "../i18n";
 import { useDragToMap } from "../placement/useDragToMap";
 import { areasOf, floorKey, floorsOf, PLAN_SITES } from "./planData";
 import {
-  addGroup, addPart, alignRow, CELL, cellOf, freeSpot, groupFrom, M, moveItems, placeRack, rackBox, rectFrom, removeItems, setFloor as resizeFloor, setZone,
-  turnRack, units, updateGroup, updatePart, zoneError,
+  addGroup, addPart, alignRow, CELL, cellOf, freeSpot, gridCount, groupFrom, M, moveItems, placeRack, rackBox, rectFrom, removeItems, setFloor as resizeFloor, setZone,
+  sizePart, turnRack, units, updateGroup, updatePart, zoneError,
 } from "./planMath";
 import { frameOf, nodeTypes } from "./planNodes";
 
 const KINDS = ["cold", "hot", "block", "door", "column"];
 const FIT = { padding: 0.02, nodes: [{ id: "frame" }] };
-const metres = (v) => `${+(v / M).toFixed(1)}`;
+const metres = (v) => `${+(v / M).toFixed(2)}`;
 
 const MAX_IMAGE = 1.5e6; // browser storage holds about 5 MB in all; a real app would upload the file
 
@@ -258,8 +258,7 @@ const Editor = ({ plans }) => {
   const total = areas.reduce((n, a) => n + a.racks.length, 0);
   const marked = areas.filter((a) => plan.zones[a.id]).length;
   const standing = Object.keys(plan.racks).length;
-  const cols = Math.floor(plan.floor.w / plan.floor.grid);
-  const rows = Math.floor(plan.floor.h / plan.floor.grid);
+  const { cols, rows } = gridCount(plan.floor);
   const steps = [
     [t("plan.step.grid", { cols, rows }), true],
     [t("plan.step.areas", { n: marked, all: areas.length }), marked === areas.length],
@@ -439,8 +438,13 @@ const Editor = ({ plans }) => {
             <h2>{t(`plan.part.${part.kind}`)}</h2>
             <dl>
               <dt>{t("plan.position")}</dt><dd>{metres(part.x)}, {metres(part.y)} m</dd>
-              <dt>{t("plan.size")}</dt><dd>{metres(part.w)} × {metres(part.h)} m</dd>
             </dl>
+            {part.kind === "door" ? null : [["w", "plan.partWidth"], ["h", "plan.partDepth"]].map(([side, label]) => (
+              <Field
+                key={`${side}${part.id}`} label={t(label)} type="number" min="0.1" step="0.05" value={metres(part[side])}
+                onCommit={(v) => apply(sizePart(plan, part.id, { [side]: units(Number(v)) }, areaOf))}
+              />
+            ))}
             {part.kind === "block" && (
               <label className="fp-field"><span>{t("plan.blockName")}</span>
                 <input value={part.name ?? ""} maxLength={20} onChange={(e) => apply(updatePart(plan, part.id, { name: e.target.value }, areaOf))} />
@@ -459,8 +463,8 @@ const Editor = ({ plans }) => {
                 {plan.floor.image && <button type="button" className="fp-btn" onClick={() => apply(resizeFloor(plan, { image: undefined }))}>{t("plan.dropImage")}</button>}
               </div>
             )}
-            <Field key={`w${key}`} label={t("plan.width")} type="number" step="0.6" min="1.2" disabled={demo} value={metres(plan.floor.w)} onCommit={size((w) => ({ w }))} />
-            <Field key={`h${key}`} label={t("plan.depth")} type="number" step="0.6" min="1.2" disabled={demo} value={metres(plan.floor.h)} onCommit={size((h) => ({ h }))} />
+            <Field key={`w${key}`} label={t("plan.width")} type="number" step="0.1" min="1.2" disabled={demo} value={metres(plan.floor.w)} onCommit={size((w) => ({ w }))} />
+            <Field key={`h${key}`} label={t("plan.depth")} type="number" step="0.1" min="1.2" disabled={demo} value={metres(plan.floor.h)} onCommit={size((h) => ({ h }))} />
             <Field key={`g${key}`} label={t("plan.gridSize")} type="number" step="0.1" min="0.1" value={metres(plan.floor.grid)} onCommit={size((grid) => ({ grid }))} />
             <dl>
               <dt>{t("plan.gridCount")}</dt><dd>{t("plan.gridN", { cols, rows })}</dd>

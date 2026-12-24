@@ -8,7 +8,7 @@ export const useRegionMaps = () => {
     let live = true;
     loadRegionMaps().then(
       (maps) => live && setState({ maps, failed: false }),
-      (e) => { console.error("[region map]", e); if (live) setState({ maps: null, failed: true }); },
+      (e) => { console.warn("[region map]", e); if (live) setState({ maps: null, failed: true }); },
     );
     return () => { live = false; };
   }, []);
