@@ -2,7 +2,7 @@
 // Demo storage is this browser; a real app would load and save here instead.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { countChanges } from "./planMath";
-import { seedPlan } from "./planData";
+import { seedPlan, upgradePlan } from "./planData";
 
 const KEY = "geo-hierarchy-flow.plans";
 
@@ -10,7 +10,7 @@ const read = () => {
   try {
     const v = JSON.parse(window.localStorage.getItem(KEY));
     const ok = v && typeof v.plans === "object" && v.plans && Object.values(v.plans).every((p) => p?.zones && p?.racks && Array.isArray(p?.parts));
-    return ok ? v : { plans: {}, at: null };
+    return ok ? { ...v, plans: Object.fromEntries(Object.entries(v.plans).map(([key, p]) => [key, upgradePlan(key, p)])) } : { plans: {}, at: null };
   } catch {
     return { plans: {}, at: null };
   }

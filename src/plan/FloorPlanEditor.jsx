@@ -1,4 +1,4 @@
-// Floor plan settings: give each area its range on the drawing, then stand its racks inside.
+// Floor plan settings: size the room, give each area its range, name groups of rack cells, stand the racks.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyNodeChanges, Background, BackgroundVariant, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -6,13 +6,27 @@ import { useLang } from "../i18n";
 import { useDragToMap } from "../placement/useDragToMap";
 import { areasOf, floorKey, floorsOf, PLAN_SITES } from "./planData";
 import {
-  addPart, alignRow, freeSpot, M, moveItems, placeRack, rackBox, rectFrom, removeItems, setZone, SNAP, turnRack, updatePart, zoneError,
+  addGroup, addPart, alignRow, CELL, cellOf, freeSpot, groupFrom, M, moveItems, placeRack, rackBox, rectFrom, removeItems, setFloor as resizeFloor, setZone,
+  turnRack, units, updateGroup, updatePart, zoneError,
 } from "./planMath";
-import { BASE_NODE, nodeTypes } from "./planNodes";
+import { frameOf, nodeTypes } from "./planNodes";
 
 const KINDS = ["cold", "hot", "block", "door", "column"];
 const FIT = { padding: 0.02, nodes: [{ id: "frame" }] };
 const metres = (v) => `${+(v / M).toFixed(1)}`;
+
+const MAX_IMAGE = 1.5e6; // browser storage holds about 5 MB in all; a real app would upload the file
+
+// A number or name that is applied on Enter or when leaving the field, and falls back when refused.
+const Field = ({ label, value, onCommit, ...input }) => {
+  const [text, setText] = useState(null);
+  const commit = () => { if (text !== null && text !== String(value)) onCommit(text); setText(null); };
+  return (
+    <label className="fp-row"><span>{label}</span>
+      <input {...input} value={text ?? value} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") setText(null); }} />
+    </label>
+  );
+};
 
 const Swatch = ({ kind }) => <i className={`fp-swatch fp-swatch--${kind}`} />;
 
@@ -35,7 +49,7 @@ const Editor = ({ plans }) => {
   const [areaId, setAreaId] = useState(null);
   const area = areas.find((a) => a.id === areaId);
   const [picked, setPicked] = useState([]); // selected racks and parts
-  const [drawing, setDrawing] = useState(null); // null | { rect: null | rect }: "mark range" mode for `area`
+  const [drawing, setDrawing] = useState(null); // null | { kind, rect: null | rect }: drawing mode for `area`; kind "zone" | "group"
   const [show, setShow] = useState({ base: true, grid: true });
   const [notice, setNotice] = useState(null);
   const [rev, setRev] = useState(0); // bumped to put dragged nodes back
@@ -48,7 +62,7 @@ const Editor = ({ plans }) => {
     return true;
   };
   const chooseArea = (id) => { setAreaId(id); setPicked([]); setDrawing(null); };
-  const startDrawing = (id) => { setAreaId(id); setPicked([]); setNotice(null); setDrawing({ rect: null }); };
+  const startDrawing = (id, kind = "zone") => { setAreaId(id); setPicked([]); setNotice(null); setDrawing({ kind, rect: null }); };
   const remove = () => {
     if (!picked.length) return;
     plans.setPlan(key, removeItems(plan, picked));
@@ -59,36 +73,48 @@ const Editor = ({ plans }) => {
   /* —— nodes: rebuilt from the plan; React Flow moves its own copy while dragging —— */
   const latest = useRef();
   latest.current = { apply, plan, areaOf, chooseArea };
+  const demo = plan.floor.base === "demo";
   const built = useMemo(() => {
-    const nodes = [{ id: "frame", type: "base", position: { x: BASE_NODE.x, y: BASE_NODE.y }, width: BASE_NODE.w, height: BASE_NODE.h, hidden: false, draggable: false, selectable: false, focusable: false, zIndex: -3, style: { visibility: show.base ? "visible" : "hidden", pointerEvents: "none" }, data: {} }];
+    const frame = frameOf(plan.floor);
+    const nodes = [{ id: "frame", type: "base", position: { x: frame.x, y: frame.y }, width: frame.w, height: frame.h, draggable: false, selectable: false, focusable: false, zIndex: -3, style: { visibility: show.base || !demo ? "visible" : "hidden", pointerEvents: "none" }, data: { floor: plan.floor, grid: show.grid } }];
     areas.forEach((a) => {
       const z = plan.zones[a.id];
-      if (!z || (drawing?.rect && a.id === areaId)) return;
+      if (!z || (drawing?.kind === "zone" && drawing.rect && a.id === areaId)) return;
       nodes.push({ id: `zone:${a.id}`, type: "zone", position: { x: z.x, y: z.y }, draggable: false, selectable: false, focusable: false, zIndex: -2, style: { pointerEvents: "none" },
         data: { w: z.w, h: z.h, active: a.id === areaId, label: `${pick(a.name)}・${t("plan.racksN", { n: a.racks.length })}`, onPick: () => latest.current.chooseArea(a.id) } });
     });
     if (drawing?.rect) {
-      const r = drawing.rect;
-      nodes.push({ id: "draft", type: "zone", position: { x: r.x, y: r.y }, draggable: false, selectable: false, zIndex: 5, data: { w: r.w, h: r.h, active: true, error: !!zoneError(plan, areaId, r) } });
+      const g = drawing.kind === "group" && groupFrom(drawing.rect);
+      const r = g ? { ...drawing.rect, w: Math.max(1, g.cols) * CELL.w, h: Math.max(1, g.rows) * CELL.h } : drawing.rect;
+      nodes.push({ id: "draft", type: "zone", position: { x: r.x, y: r.y }, draggable: false, selectable: false, zIndex: 5, data: { w: r.w, h: r.h, active: true, error: drawing.kind === "zone" && !!zoneError(plan, areaId, r), label: g ? t("plan.cells", { cols: g.cols, rows: g.rows, n: g.cols * g.rows }) : undefined } });
     }
+    // racks in a group are its children, so they travel with it while it is dragged
+    plan.groups.forEach((g) => nodes.push({
+      id: g.id, type: "rackGroup", position: { x: g.x, y: g.y }, selectable: false, focusable: false, dragHandle: ".fp-group__name", zIndex: 1, style: { pointerEvents: "none" },
+      data: { ...g, active: picked.includes(g.id) },
+    }));
     plan.parts.forEach((p) => nodes.push({
       id: p.id, type: "part", position: { x: p.x, y: p.y }, width: p.w, height: p.h, zIndex: p.kind === "column" || p.kind === "door" ? 2 : 0,
-      data: { ...p, label: p.kind === "column" ? "" : p.name || t(`plan.part.${p.kind}`), onResize: (r) => latest.current.apply(updatePart(latest.current.plan, p.id, { x: r.x, y: r.y, w: Math.round(r.w / SNAP) * SNAP, h: Math.round(r.h / SNAP) * SNAP }, latest.current.areaOf)) },
+      data: { ...p, label: p.kind === "column" ? "" : p.name || t(`plan.part.${p.kind}`), onResize: (r) => latest.current.apply(updatePart(latest.current.plan, p.id, { x: r.x, y: r.y, w: Math.max(CELL.w, Math.round(r.w / latest.current.plan.floor.grid) * latest.current.plan.floor.grid), h: Math.max(CELL.w, Math.round(r.h / latest.current.plan.floor.grid) * latest.current.plan.floor.grid) }, latest.current.areaOf)) },
     }));
     areas.forEach((a) => a.racks.forEach(({ id, name }) => {
       const at = plan.racks[id];
       if (!at) return;
       const { w, h } = rackBox(at);
-      nodes.push({ id, type: "rack", position: { x: at.x, y: at.y }, zIndex: 3, data: { w, h, rot: at.rot, label: name } });
+      const cell = cellOf(plan, id);
+      nodes.push({
+        id, type: "rack", parentId: cell?.group.id, position: { x: at.x - (cell?.group.x ?? 0), y: at.y - (cell?.group.y ?? 0) }, zIndex: 3, style: { pointerEvents: "all" },
+        data: { w, h, rot: at.rot, label: name, number: cell && `${cell.group.name}${cell.number}` },
+      });
     }));
     return nodes;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan, areas, areaId, drawing, show.base, t, pick, rev]);
+  }, [plan, areas, areaId, drawing, show, picked, t, pick, rev]);
   const [nodes, setNodes] = useState(built);
   useEffect(() => setNodes((old) => {
     // keep the measured sizes: React Flow counts an unmeasured node as inside every selection box
     const sizes = new Map(old.map((n) => [n.id, n.measured]));
-    return built.map((n) => ({ ...n, measured: sizes.get(n.id), selected: picked.includes(n.id) }));
+    return built.map((n) => ({ ...n, measured: sizes.get(n.id) && n.width ? { width: n.width, height: n.height } : sizes.get(n.id), selected: picked.includes(n.id) }));
   }), [built, picked]);
 
   const onNodesChange = (changes) => {
@@ -102,8 +128,11 @@ const Editor = ({ plans }) => {
       });
     }
     // the end of a drag, or a step with the arrow keys
-    const moves = Object.fromEntries(changes.filter((c) => c.type === "position" && c.dragging === false && c.position && !c.resizing).map((c) => [c.id, c.position]));
-    const items = [...Object.entries(plan.racks).map(([id, r]) => ({ id, ...r })), ...plan.parts];
+    const moves = Object.fromEntries(changes.filter((c) => c.type === "position" && c.dragging === false && c.position && !c.resizing).map((c) => {
+      const from = plan.racks[c.id] && cellOf(plan, c.id)?.group; // a child's position counts from its group
+      return [c.id, { x: c.position.x + (from?.x ?? 0), y: c.position.y + (from?.y ?? 0) }];
+    }));
+    const items = [...plan.groups, ...Object.entries(plan.racks).map(([id, r]) => ({ id, ...r })), ...plan.parts];
     if (items.some((i) => moves[i.id] && (moves[i.id].x !== i.x || moves[i.id].y !== i.y))) apply(moveItems(plan, moves, areaOf));
   };
 
@@ -112,11 +141,11 @@ const Editor = ({ plans }) => {
     const r = boxRef.current.getBoundingClientRect();
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? flow.screenToFlowPosition({ x, y }, { snapToGrid: false }) : null;
   }, [flow]);
-  const partId = () => `p${Date.now().toString(36)}${plan.parts.length}`;
+  const newId = (prefix) => `${prefix}${Date.now().toString(36)}${plan.parts.length + plan.groups.length}`;
   const drop = (id, point) => {
     if (!point) { setNotice({ text: t("plan.missed") }); return; }
     if (KINDS.includes(id)) {
-      const pid = partId();
+      const pid = newId("p");
       if (apply(addPart(plan, pid, id, point, areaOf))) { setAreaId(null); setPicked([pid]); }
       return;
     }
@@ -138,7 +167,7 @@ const Editor = ({ plans }) => {
 
   /* —— marking a range —— */
   const start = useRef(null);
-  const drawTo = (e) => rectFrom(start.current, flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false }));
+  const drawTo = (e) => rectFrom(plan, start.current, flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false }));
   const drawDown = (e) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -149,10 +178,16 @@ const Editor = ({ plans }) => {
     if (!start.current) return;
     const r = drawTo(e);
     start.current = null;
-    if (!r.w && !r.h) { setDrawing({ rect: null }); return; } // a plain click
+    if (!r.w && !r.h) { setDrawing({ ...drawing, rect: null }); return; } // a plain click
+    if (drawing.kind === "group") {
+      const id = newId("g");
+      const made = addGroup(plan, id, area, r, areaOf);
+      if (apply(made, made.plan && t("plan.groupMade", { name: made.plan.groups.at(-1).name }))) { setDrawing(null); setAreaId(null); setPicked([id]); } else setDrawing({ ...drawing, rect: null });
+      return;
+    }
     const result = setZone(plan, area, r);
     if (apply(result, result.returned ? t("plan.returned", { n: result.returned }) : t("plan.marked", { name: pick(area.name) }))) setDrawing(null);
-    else setDrawing({ rect: null });
+    else setDrawing({ ...drawing, rect: null });
   };
 
   useEffect(() => {
@@ -166,11 +201,43 @@ const Editor = ({ plans }) => {
   });
 
   // another floor starts with the whole drawing in view
-  useEffect(() => { const id = requestAnimationFrame(() => flow.fitView(FIT)); return () => cancelAnimationFrame(id); }, [key, flow]);
+  // (by bounds, not by node: React Flow still holds the old frame at this point)
+  const { w: roomW, h: roomH } = plan.floor;
+  const fit = useCallback(() => {
+    const f = frameOf({ w: roomW, h: roomH });
+    flow.fitBounds({ x: f.x, y: f.y, width: f.w, height: f.h }, { padding: 0.02 });
+  }, [flow, roomW, roomH]);
+  useEffect(() => { const id = requestAnimationFrame(fit); return () => cancelAnimationFrame(id); }, [key, fit]);
 
   const one = picked.length === 1 ? picked[0] : null;
   const part = one && plan.parts.find((p) => p.id === one);
   const rackAt = one && plan.racks[one];
+  const cell = rackAt && cellOf(plan, one);
+  const group = one && plan.groups.find((g) => g.id === one);
+  const total = areas.reduce((n, a) => n + a.racks.length, 0);
+  const marked = areas.filter((a) => plan.zones[a.id]).length;
+  const standing = Object.keys(plan.racks).length;
+  const cols = Math.floor(plan.floor.w / plan.floor.grid);
+  const rows = Math.floor(plan.floor.h / plan.floor.grid);
+  const steps = [
+    [t("plan.step.grid", { cols, rows }), true],
+    [t("plan.step.areas", { n: marked, all: areas.length }), marked === areas.length],
+    [t("plan.step.groups", { n: plan.groups.length }), plan.groups.length > 0],
+    [t("plan.step.racks", { n: standing, all: total }), standing === total],
+    [t("plan.step.parts", { n: plan.parts.length }), plan.parts.length > 0],
+  ];
+  const nextStep = steps.findIndex(([, done]) => !done);
+  const size = (change) => (text) => apply(resizeFloor(plan, change(units(Number(text)))));
+  const upload = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/svg+xml"].includes(file.type)) { setNotice({ bad: true, text: t("plan.badImage") }); return; }
+    if (file.size > MAX_IMAGE) { setNotice({ bad: true, text: t("plan.bigImage") }); return; }
+    const reader = new FileReader();
+    reader.onload = () => apply(resizeFloor(latest.current.plan, { image: reader.result }), t("plan.imageSet"));
+    reader.readAsDataURL(file);
+  };
   const placedIn = (a) => a.rackIds.filter((id) => plan.racks[id]).length;
   const where = `${pick(site.name)}・${floor}`;
 
@@ -227,21 +294,28 @@ const Editor = ({ plans }) => {
       </aside>
 
       <section className="fp-main">
+        <ol className="fp-steps">
+          {steps.map(([text, done], i) => <li key={i} className={done ? "is-done" : i === nextStep ? "is-next" : undefined}>{text}</li>)}
+        </ol>
         <div className="fp-tools">
           <button type="button" className="fp-btn" aria-pressed={!drawing} onClick={() => setDrawing(null)}>{t("plan.select")}</button>
-          <button type="button" className="fp-btn" aria-pressed={!!drawing} disabled={!area} title={area ? undefined : t("plan.pickArea")} onClick={() => startDrawing(areaId)}>{t("plan.mark")}</button>
-          <button type="button" className="fp-btn" disabled={picked.length < 2} onClick={() => apply(alignRow(plan, picked, areaOf))}>{t("plan.align")}</button>
+          <button type="button" className="fp-btn" aria-pressed={drawing?.kind === "zone"} disabled={!area} title={area ? undefined : t("plan.pickArea")} onClick={() => startDrawing(areaId)}>{t("plan.mark")}</button>
+          <button
+            type="button" className="fp-btn" aria-pressed={drawing?.kind === "group"} disabled={!area || !plan.zones[area.id]}
+            title={!area ? t("plan.pickArea") : plan.zones[area.id] ? undefined : t("plan.noZone")} onClick={() => startDrawing(areaId, "group")}
+          >{t("plan.addGroup")}</button>
+          <button type="button" className="fp-btn" disabled={picked.length < 2 || !!group} onClick={() => apply(alignRow(plan, picked, areaOf))}>{t("plan.align")}</button>
           <button type="button" className="fp-btn" disabled={!picked.length} onClick={remove}>{t("plan.takeOff")}</button>
-          <label><input type="checkbox" checked={show.base} onChange={(e) => setShow({ ...show, base: e.target.checked })} />{t("plan.showBase")}</label>
+          {demo && <label><input type="checkbox" checked={show.base} onChange={(e) => setShow({ ...show, base: e.target.checked })} />{t("plan.showBase")}</label>}
           <label><input type="checkbox" checked={show.grid} onChange={(e) => setShow({ ...show, grid: e.target.checked })} />{t("plan.showGrid")}</label>
           <span className="spacer" />
           <button type="button" className="fp-btn" aria-label={t("plan.zoomOut")} onClick={() => flow.zoomOut()}>−</button>
           <span className="fp-zoom">{Math.round(zoom * 100)}%</span>
           <button type="button" className="fp-btn" aria-label={t("plan.zoomIn")} onClick={() => flow.zoomIn()}>＋</button>
-          <button type="button" className="fp-btn" onClick={() => flow.fitView(FIT)}>{t("plan.fit")}</button>
+          <button type="button" className="fp-btn" onClick={fit}>{t("plan.fit")}</button>
         </div>
         <p className={`fp-hint${notice?.bad ? " is-bad" : ""}`} role="status">
-          {notice?.text ?? (drawing ? t("plan.drawHint", { name: pick(area.name) }) : t("plan.selectHint"))}
+          {notice?.text ?? (drawing ? t(drawing.kind === "group" ? "plan.groupHint" : "plan.drawHint", { name: pick(area.name) }) : t("plan.selectHint"))}
         </p>
         <div ref={boxRef} className={`fp-canvas${drag ? " is-dropping" : ""}`}>
           <ReactFlow
@@ -249,18 +323,18 @@ const Editor = ({ plans }) => {
             onNodeClick={(e, n) => {
               setAreaId(null);
               // React Flow keeps a group selected when one of it is clicked; here a plain click means just this one
-              if (n.selectable !== false && !e.shiftKey && !e.metaKey && !e.ctrlKey) setPicked([n.id]);
+              if ((n.type === "rackGroup" || n.selectable !== false) && !e.shiftKey && !e.metaKey && !e.ctrlKey) setPicked([n.id]);
             }} onPaneClick={() => { setAreaId(null); setNotice(null); }}
-            snapToGrid snapGrid={[SNAP, SNAP]} fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={4}
+            snapToGrid snapGrid={[plan.floor.grid, plan.floor.grid]} fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={4}
             selectionOnDrag selectionMode={SelectionMode.Partial} panOnDrag={[1, 2]} multiSelectionKeyCode={["Meta", "Control", "Shift"]} selectionKeyCode={null}
             deleteKeyCode={null} nodesConnectable={false} elevateNodesOnSelect={false}
           >
-            {show.grid && <Background variant={BackgroundVariant.Lines} gap={0.6 * M} color="#e9edf3" />}
+            {show.grid && demo && <Background variant={BackgroundVariant.Lines} gap={plan.floor.grid} color="#e9edf3" />}
           </ReactFlow>
           {drawing && (
             <div
-              className="fp-draw" onPointerDown={drawDown} onPointerUp={drawUp} onPointerCancel={() => { start.current = null; setDrawing({ rect: null }); }}
-              onPointerMove={(e) => { if (start.current) setDrawing({ rect: drawTo(e) }); }}
+              className="fp-draw" onPointerDown={drawDown} onPointerUp={drawUp} onPointerCancel={() => { start.current = null; setDrawing({ ...drawing, rect: null }); }}
+              onPointerMove={(e) => { if (start.current) setDrawing({ ...drawing, rect: drawTo(e) }); }}
             />
           )}
         </div>
@@ -279,17 +353,43 @@ const Editor = ({ plans }) => {
               <dt>{t("plan.racks")}</dt><dd>{t("plan.rackCountShort", { n: area.racks.length, placed: placedIn(area) })}</dd>
             </dl>
             <button type="button" className="fp-btn fp-btn--primary" onClick={() => startDrawing(area.id)}>{t(plan.zones[area.id] ? "plan.remark" : "plan.mark")}</button>
+            {plan.zones[area.id] && (
+              <>
+                <h3>{t("plan.groups")}</h3>
+                <div className="fp-chips">
+                  {plan.groups.filter((g) => g.areaId === area.id).map((g) => (
+                    <button key={g.id} type="button" className="fp-chip" onClick={() => { setAreaId(null); setPicked([g.id]); }}>{g.name}・{t("plan.cellsN", { n: g.cols * g.rows })}</button>
+                  ))}
+                  <button type="button" className="fp-btn fp-btn--add" onClick={() => startDrawing(area.id, "group")}>＋ {t("plan.addGroup")}</button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {group && (
+          <>
+            <h2>{t("plan.group")} {group.name}</h2>
+            <Field key={`n${group.id}`} label={t("plan.groupName")} value={group.name} maxLength={8} onCommit={(v) => apply(updateGroup(plan, group.id, { name: v.trim() }, areaOf))} />
+            <Field key={`c${group.id}`} label={t("plan.cols")} type="number" min="1" value={group.cols} onCommit={(v) => apply(updateGroup(plan, group.id, { cols: Math.max(1, Math.round(Number(v)) || 1) }, areaOf))} />
+            <Field key={`r${group.id}`} label={t("plan.rows")} type="number" min="1" value={group.rows} onCommit={(v) => apply(updateGroup(plan, group.id, { rows: Math.max(1, Math.round(Number(v)) || 1) }, areaOf))} />
+            <dl>
+              <dt>{t("plan.numbers")}</dt><dd>{group.name}1 – {group.name}{group.cols * group.rows}</dd>
+              <dt>{t("plan.racks")}</dt><dd>{t("plan.rackN", { n: Object.keys(plan.racks).filter((id) => cellOf(plan, id)?.group.id === group.id).length })}</dd>
+              <dt>{t("plan.position")}</dt><dd>{metres(group.x)}, {metres(group.y)} m</dd>
+            </dl>
+            <p className="muted small">{t("plan.groupNote")}</p>
           </>
         )}
         {rackAt && (
           <>
             <h2>{t("plan.rack")} {rackName(one)}</h2>
             <dl>
+              <dt>{t("plan.number")}</dt><dd>{cell ? `${cell.group.name}${cell.number}` : t("plan.noNumber")}</dd>
               <dt>{t("plan.area")}</dt><dd>{pick(areaOf(one).name)}</dd>
               <dt>{t("plan.position")}</dt><dd>{metres(rackAt.x)}, {metres(rackAt.y)} m</dd>
               <dt>{t("plan.front")}</dt><dd>{t(`plan.front.${rackAt.rot}`)}</dd>
             </dl>
-            <button type="button" className="fp-btn" onClick={() => apply(turnRack(plan, areaOf(one), one))}>{t("plan.turn")}</button>
+            <button type="button" className="fp-btn" onClick={() => apply(turnRack(plan, areaOf(one), one))}>{t(cell ? "plan.flip" : "plan.turn")}</button>
           </>
         )}
         {part && (
@@ -308,7 +408,27 @@ const Editor = ({ plans }) => {
           </>
         )}
         {picked.length > 1 && <h2>{t("plan.selected", { n: picked.length })}</h2>}
-        {!area && !picked.length && <><h2>{where}</h2><p className="muted">{t("plan.nothing")}</p></>}
+        {!area && !picked.length && (
+          <>
+            <h2>{where}</h2>
+            {!demo && (
+              <div className="fp-upload">
+                <label className="fp-btn fp-btn--primary">{t("plan.upload")}<input type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={upload} /></label>
+                {plan.floor.image && <button type="button" className="fp-btn" onClick={() => apply(resizeFloor(plan, { image: undefined }))}>{t("plan.dropImage")}</button>}
+              </div>
+            )}
+            <Field key={`w${key}`} label={t("plan.width")} type="number" step="0.6" min="1.2" disabled={demo} value={metres(plan.floor.w)} onCommit={size((w) => ({ w }))} />
+            <Field key={`h${key}`} label={t("plan.depth")} type="number" step="0.6" min="1.2" disabled={demo} value={metres(plan.floor.h)} onCommit={size((h) => ({ h }))} />
+            <Field key={`g${key}`} label={t("plan.gridSize")} type="number" step="0.1" min="0.1" value={metres(plan.floor.grid)} onCommit={size((grid) => ({ grid }))} />
+            <dl>
+              <dt>{t("plan.gridCount")}</dt><dd>{t("plan.gridN", { cols, rows })}</dd>
+              <dt>{t("plan.areas")}</dt><dd>{areas.map((a) => pick(a.name)).join("、")}</dd>
+              <dt>{t("plan.isMarked")}</dt><dd>{t("plan.ofAreas", { n: marked, all: areas.length })}</dd>
+              <dt>{t("plan.standing")}</dt><dd>{t("plan.ofRacks", { n: standing, all: total })}</dd>
+            </dl>
+            {demo && <p className="muted small">{t("plan.demoNote")}</p>}
+          </>
+        )}
       </aside>
 
       {drag && (

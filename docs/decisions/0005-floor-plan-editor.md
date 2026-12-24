@@ -20,13 +20,24 @@ Only React Flow was tried in code; the other two were judged on what they provid
 - React Flow only moves its own copy while dragging. The end of a move goes through `moveItems`; a refused move rebuilds the nodes from the plan.
 - Marking a range is our own overlay above the canvas: React Flow has no "draw a rectangle" gesture.
 
+## Numbers
+
+A rack group (A, B, …) is a block of 0.6 × 1.2 m cells numbered 1…N, left to right and then the next row. The number belongs to the cell and is computed, never stored:
+
+- numbering the racks instead would renumber a whole row whenever one rack leaves, and an empty cell would have no number;
+- storing "A6" would go stale when the group is renamed or resized.
+
+Resizing a group's row length does renumber its later rows. Racks outside every group stand on any grid cell, without a number.
+
 ## Price
 
-JS 311.0 → 320.8 kB gzip. No new dependency.
+JS 311.0 → 325.9 kB gzip. No new dependency.
 
 ## Pitfalls
 
 - Rebuilt nodes must keep `measured`, or React Flow treats them as inside every selection box.
+- Don't name a node type `group`: React Flow styles that name itself.
+- After a resize, fit by bounds: `fitView` still sees the old node sizes.
 - Lengths are whole units (`units()`): in floating point, touching racks overlap.
 
 ## Revisit when

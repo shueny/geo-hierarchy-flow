@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, floorKey, floorsOf, PLAN_SITES, seedPlan } from "../plan/planData";
+import { areasOf, floorKey, floorsOf, PLAN_SITES, seedPlan, upgradePlan } from "../plan/planData";
 import {
-  addPart, alignRow, contains, countChanges, EMPTY_PLAN, freeSpot, moveItems, placeRack, rackBox, rackError, rectFrom, removeItems, setZone, turnRack, units, zoneError,
+  addGroup, addPart, alignRow, cellOf, contains, countChanges, DEMO_FLOOR, EMPTY_PLAN, freeSpot, moveItems, nextName, placeRack, rackBox, rackError, rectFrom, removeItems, setFloor,
+  setZone, turnRack, units, updateGroup, zoneError,
 } from "../plan/planMath";
 
 const site = PLAN_SITES[0];
@@ -23,7 +24,7 @@ describe("demo plans", () => {
 });
 
 describe("marking a range", () => {
-  it("snaps a drag in any direction", () => expect(rectFrom({ x: 1009, y: 410 }, { x: 716, y: 46 })).toEqual({ x: 720, y: 48, w: 288, h: 360 }));
+  it("snaps a drag in any direction", () => expect(rectFrom(seed, { x: 1009, y: 410 }, { x: 716, y: 46 })).toEqual({ x: 720, y: 48, w: 288, h: 360 }));
   it("refuses what can't be an area", () => {
     expect(setZone(seed, n, r(18, 2, 0.6, 3)).error).toBe("plan.tooSmall");
     expect(setZone(seed, n, r(18, -1, 3, 3)).error).toBe("plan.outside");
@@ -31,8 +32,9 @@ describe("marking a range", () => {
     expect(setZone(seed, n, r(15, 1.2, 6, 3)).error).toBe("plan.onZone");
   });
   it("may replace its own range, and returns racks left outside", () => {
-    const out = setZone(seed, a, r(2.4, 1.2, 14.4, 3));
+    const out = setZone(seed, a, r(2.4, 1.2, 14.4, 3.6));
     expect(out.returned).toBe(6);
+    expect(out.plan.groups.map((g) => g.name)).toEqual(["B"]); // half a group is no group
     expect(a.rackIds.filter((id) => out.plan.racks[id])).toHaveLength(6);
     expect(Object.keys(seed.racks)).toHaveLength(16); // the old plan is untouched
   });
@@ -44,7 +46,7 @@ describe("racks", () => {
     expect(placeRack(seed, n, n.rackIds[0], r(18, 2, 0, 0)).error).toBe("plan.noZone");
     expect(placeRack(plan, n, n.rackIds[0], r(5, 9, 0, 0)).error).toBe("plan.outOfZone");
     expect(placeRack(seed, b, b.rackIds[5], r(4.8, 13.2, 0, 0)).error).toBe("plan.onRack");
-    const beside = setZone(EMPTY_PLAN, n, r(6, 9, 6, 6)).plan;
+    const beside = setZone({ ...EMPTY_PLAN, floor: DEMO_FLOOR }, n, r(6, 9, 6, 6)).plan;
     expect(placeRack(beside, n, n.rackIds[0], r(8.1, 10.2, 0, 0)).error).toBe("plan.blocked"); // the column on axis 2-B
   });
   it("find free spots one after another", () => {
@@ -56,15 +58,15 @@ describe("racks", () => {
   it("move together or not at all", () => {
     const [x, y] = b.rackIds;
     const at = (id, dx) => ({ x: seed.racks[id].x + units(dx), y: seed.racks[id].y });
-    expect(moveItems(seed, { [x]: at(x, -0.6), [y]: at(y, -0.6) }, areaOf).plan.racks[x].x).toBe(units(4.2));
-    expect(moveItems(seed, { [x]: at(x, -0.6), [y]: at(y, -9) }, areaOf).error).toBe("plan.outOfZone");
+    expect(moveItems(seed, { [x]: at(x, 2.4), [y]: at(y, 2.4) }, areaOf).plan.racks[x].x).toBe(units(7.2));
+    expect(moveItems(seed, { [x]: at(x, 2.4), [y]: at(y, -9) }, areaOf).error).toBe("plan.outOfZone");
   });
   it("align to the highest, turn, and leave the plan", () => {
-    const [x, , , w] = b.rackIds;
-    const low = moveItems(seed, { [w]: { x: units(12), y: units(15) } }, areaOf).plan;
-    expect(alignRow(low, [x, w], areaOf).plan.racks[w].y).toBe(seed.racks[x].y);
-    expect(turnRack(low, b, w).plan.racks[w].rot).toBe(1);
-    expect(turnRack(seed, b, x).error).toBe("plan.onRack");
+    const [x, y] = b.rackIds;
+    const loose = moveItems(seed, { [x]: { x: units(12), y: units(12.6) }, [y]: { x: units(13.8), y: units(15) } }, areaOf).plan;
+    expect(alignRow(loose, [x, y], areaOf).plan.racks[y].y).toBe(units(12.6));
+    expect(turnRack(loose, b, y).plan.racks[y].rot).toBe(1);
+    expect(turnRack(seed, b, x).plan.racks[x].rot).toBe(2); // in a group: front and back swap
     expect(removeItems(seed, [x, "p1"])).toMatchObject({ parts: [{ id: "p2" }, { id: "p3" }] });
   });
   it("can't be buried under a new column", () => {
@@ -78,4 +80,54 @@ it("counts changed zones, racks and parts", () => {
   expect(countChanges(seed, seed)).toBe(0);
   expect(countChanges(seed, zoned)).toBe(1);
   expect(countChanges(seed, removeItems(zoned, ["p1", a.rackIds[0]]))).toBe(3);
+});
+
+describe("rack groups", () => {
+  const nr = (plan, id) => { const c = cellOf(plan, id); return c && `${c.group.name}${c.number}`; };
+  it("number their cells left to right, then the next row", () => {
+    expect([1, 6, 7, 12].map((i) => nr(seed, a.rackIds[i - 1]))).toEqual(["A1", "A6", "A9", "A14"]);
+  });
+  it("keep every other number when a rack moves to any cell", () => {
+    const { x, y } = seed.racks[a.rackIds[0]];
+    const moved = moveItems(seed, { [a.rackIds[0]]: { x: x + units(4.2) + 5, y: y + 9 } }, areaOf).plan; // roughly over cell 8
+    expect(nr(moved, a.rackIds[0])).toBe("A8");
+    expect(a.rackIds.slice(1).map((id) => nr(moved, id))).toEqual(a.rackIds.slice(1).map((id) => nr(seed, id)));
+  });
+  it("take their racks along, or stay", () => {
+    const g = seed.groups[1];
+    const moved = moveItems(seed, { g2: { x: g.x + units(1.2), y: g.y } }, areaOf).plan;
+    expect(moved.racks[b.rackIds[0]].x).toBe(seed.racks[b.rackIds[0]].x + units(1.2));
+    expect(nr(moved, b.rackIds[0])).toBe("B1");
+    expect(moveItems(seed, { g2: { x: units(20), y: g.y } }, areaOf).error).toBe("plan.groupOutside");
+  });
+  it("rename every number at once, but never to a name in use", () => {
+    expect(nr(updateGroup(seed, "g1", { name: "D" }, areaOf).plan, a.rackIds[0])).toBe("D1");
+    expect(updateGroup(seed, "g1", { name: "B" }, areaOf).error).toBe("plan.sameName");
+    expect(nextName(seed)).toBe("C");
+    expect(nextName({ groups: Array.from({ length: 26 }, (_, i) => ({ name: String.fromCharCode(65 + i) })) })).toBe("AA");
+  });
+  it("are drawn as whole cells", () => {
+    const zoned = setZone(seed, n, r(18, 1.2, 7.2, 9)).plan;
+    expect(addGroup(zoned, "g3", n, r(18.6, 2.4, 3, 3), areaOf).plan.groups[2]).toMatchObject({ name: "C", cols: 5, rows: 2 });
+    expect(addGroup(zoned, "g3", n, r(18.6, 2.4, 3, 0.6), areaOf).error).toBe("plan.groupTooSmall");
+  });
+  it("don't let a rack straddle their edge, but leave the floor around them free", () => {
+    expect(rackError(seed, b, b.rackIds[5], { x: units(9.3), y: units(13.2), rot: 0 })).toBe("plan.offCell");
+    expect(placeRack(seed, b, b.rackIds[5], r(12, 13.2, 0, 0)).plan).toBeTruthy();
+  });
+});
+
+describe("floor settings", () => {
+  it("resize an empty room, but not under what stands in it", () => {
+    expect(setFloor(EMPTY_PLAN, { w: units(12) }).plan.floor.w).toBe(480);
+    const zoned = setZone(EMPTY_PLAN, n, r(0, 0, 6, 3)).plan;
+    expect(setFloor(zoned, { w: units(3) }).error).toBe("plan.wontFit");
+    expect(setFloor(EMPTY_PLAN, { grid: NaN }).error).toBe("plan.badGrid");
+  });
+  it("a new grid moves nothing", () => expect(setFloor(seed, { grid: units(0.3) }).plan.racks).toEqual(seed.racks));
+  it("plans saved before this still open", () => {
+    const old = upgradePlan("TPE1/1F", { zones: {}, racks: {}, parts: [] });
+    expect(old.floor).toEqual(DEMO_FLOOR);
+    expect(old.groups).toEqual([]);
+  });
 });

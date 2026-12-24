@@ -69,16 +69,16 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   await check("one unsaved change", (await foot()).includes("變更 1 項"));
 
   // —— placing racks ——
-  const chip = area("網通區").locator(".fp-chip", { hasText: "N1" });
+  const chip = area("網通區").locator(".fp-chip", { hasText: "R-N01" });
   const c = await chip.boundingBox();
   const spot = await at(20.1, 3);
   await drag({ x: c.x + 8, y: c.y + 8 }, spot);
   await until(() => page.locator('[data-id="TPE1-N-N1"]').count());
   const n1 = await middle("TPE1-N-N1");
   await check("a rack dragged in stands where it was dropped", Math.hypot(n1.x - spot.x, n1.y - spot.y) < 6, `${Math.hypot(n1.x - spot.x, n1.y - spot.y).toFixed(1)} px off`);
-  await area("網通區").locator(".fp-chip", { hasText: "N2" }).click();
+  await area("網通區").locator(".fp-chip", { hasText: "R-N02" }).click();
   await check("clicking a chip takes the next free spot", await until(() => page.locator('[data-id="TPE1-N-N2"]').count()));
-  await check("dropping does not place it twice", (await area("網通區").locator(".fp-chip").allInnerTexts()).join() === "N3");
+  await check("dropping does not place it twice", (await area("網通區").locator(".fp-chip").allInnerTexts()).join() === "R-N03");
 
   const before = await box("TPE1-A-R01");
   await drag(await middle("TPE1-A-R01"), await at(21, 6));
@@ -106,7 +106,7 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   await page.waitForTimeout(300);
   await check("a rack turns", (await box("TPE1-A-R01")).width > (await box("TPE1-A-R01")).height);
   await btn("移出圖面").click();
-  await check("taken off, it is back in the list", await until(async () => (await area("A 機房").locator(".fp-chip").allInnerTexts()).join() === "A1"));
+  await check("taken off, it is back in the list", await until(async () => (await area("A 機房").locator(".fp-chip").allInnerTexts()).join() === "R-A01"));
 
   // —— box selection, elements ——
   await drag(await at(3, 12.6), await at(8.3, 14.2));
@@ -136,8 +136,67 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await check("cancel returns to the saved plan", await until(() => page.locator('[data-id="TPE1-N-N1"]').count()) && (await foot()).includes("已取消"));
 
+  // —— groups and numbers, on a floor that starts empty ——
+  const num = (id) => page.locator(`[data-id="${id}"] .fp-rack b`).innerText().catch(() => null);
+  await check("racks in a group carry its numbers", (await num("TPE1-A-R06")) === "A6" && (await num("TPE1-A-R07")) === "A9");
   await page.locator(".fp-floors button", { hasText: "2F" }).click();
   await check("the other floor has its own areas", (await page.locator(".fp-area").count()) === 1 && (await page.locator(".fp-area").innerText()).includes("C 機房"));
+  const field = (name) => page.locator(".fp-row", { hasText: name }).locator("input");
+  await check("an empty floor is 6 × 6 m, 10 × 10 cells", (await page.locator(".fp-props").innerText()).includes("10 × 10 格"));
+  await field("機房寬").fill("12");
+  await field("機房寬").press("Enter");
+  await check("a wider room has more cells", await until(async () => (await page.locator(".fp-props").innerText()).includes("20 × 10 格")));
+  await page.waitForTimeout(600);
+  const cv = await page.locator(".fp-canvas").boundingBox();
+  const fr = await page.locator(".fp-base").boundingBox();
+  await check("and is centred again", Math.abs(fr.x + fr.width / 2 - cv.x - cv.width / 2) < 3);
+  // room metres → screen on this floor
+  const on = async (mx, my) => {
+    const f = await page.locator(".fp-base").boundingBox();
+    const k = f.width / (12 + 3.5);
+    return { x: f.x + (mx + 1.75) * k, y: f.y + (my + 1.75) * k };
+  };
+  await area("C 機房").getByRole("button", { name: "劃定範圍" }).click();
+  await drag(await on(0.6, 0.6), await on(11.4, 5.4));
+  await until(async () => (await area("C 機房").innerText()).includes("已劃定"));
+  await btn("建立群組").click();
+  await drag(await on(1.2, 1.2), await on(6, 3.6), false);
+  await shot("group");
+  await page.mouse.up();
+  await check("a drawn group gets the next letter and numbers 1–16", await until(async () => (await page.locator(".fp-props").innerText()).includes("A1 – A16")), (await page.locator(".fp-props h2").innerText()));
+  const rack = area("C 機房").locator(".fp-chip", { hasText: "R-C01" });
+  const rc = await rack.boundingBox();
+  await drag({ x: rc.x + 8, y: rc.y + 8 }, await on(1.2 + 0.6 * 4 + 0.35, 1.2 + 0.5)); // roughly over cell 5
+  await check("a rack dropped near a cell fills it and takes its number", await until(async () => (await num("TPE1-C-R01")) === "A5"), await num("TPE1-C-R01"));
+  await area("C 機房").locator(".fp-chip", { hasText: "R-C02" }).click();
+  const gb = await page.locator(".fp-group").boundingBox();
+  const cb = await box("TPE1-C-R01");
+  await check("cells and racks line up", Math.abs(cb.x - gb.x - cb.width * 4) < 1.5 && Math.abs(cb.y - gb.y) < 1.5 && Math.abs(gb.width - cb.width * 8) < 2, `${(cb.x - gb.x - cb.width * 4).toFixed(1)} px off`);
+  await check("a clicked rack takes the lowest free number", await until(async () => (await num("TPE1-C-R02")) === "A1"));
+  await drag(await middle("TPE1-C-R01"), await on(1.2 + 0.3, 3)); // first cell of row two
+  await check("moved to the next row it becomes A9, and A1 stays A1", await until(async () => (await num("TPE1-C-R01")) === "A9") && (await num("TPE1-C-R02")) === "A1");
+  await page.locator(".fp-group__name").click();
+  await field("群組名稱").fill("K");
+  await field("群組名稱").press("Enter");
+  await check("renaming the group renames every number", await until(async () => (await num("TPE1-C-R01")) === "K9" && (await num("TPE1-C-R02")) === "K1"));
+  const g0 = await middle("TPE1-C-R01");
+  const tag = await page.locator(".fp-group__name").boundingBox();
+  const grip = { x: tag.x + tag.width / 2, y: tag.y + tag.height / 2 };
+  const far = await on(4.2, 0);
+  const near = await on(3, 0);
+  await drag(grip, { x: grip.x + (far.x - near.x), y: grip.y });
+  await page.waitForTimeout(500);
+  const g1 = await middle("TPE1-C-R01");
+  await check("dragging the group's name moves its racks along", Math.abs(g1.x - g0.x - (far.x - near.x)) < 3 && (await num("TPE1-C-R01")) === "K9", `${(g1.x - g0.x).toFixed(0)} px`);
+  await drag(await middle("TPE1-C-R02"), await on(10.5, 4.2));
+  await check("outside a group a rack may stand on any cell, without a number", await until(async () => (await page.locator(".fp-props").innerText()).includes("無（不在群組內）")));
+  await page.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
+  await page.locator(".fp-upload input").setInputFiles({ name: "plan.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><path d="M80 0V60" stroke="#557" stroke-width="2"/></svg>') });
+  await check("a drawing can be uploaded", await until(() => page.locator(".fp-base image").count()));
+  await shot("floor2");
+  await field("機房寬").fill("6");
+  await field("機房寬").press("Enter");
+  await check("the room can't shrink under what stands in it", await until(async () => (await hint()).includes("放不下")));
   await page.getByRole("tab", { name: "網路拓樸設定" }).click();
   await check("the third tab says it is empty", (await page.getByRole("tabpanel").innerText()).includes("還沒有設計稿"));
 
