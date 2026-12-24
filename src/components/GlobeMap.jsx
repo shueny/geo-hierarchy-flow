@@ -8,11 +8,12 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
-import { feature } from "topojson-client";
+import { feature, mesh } from "topojson-client";
 import world from "world-atlas/countries-110m.json";
 import { LON0, surfacePoint, unwrapRing, easeInOutCubic } from "./globeMath";
 import { STATUS_COLOR } from "./colors";
 import { hasWebGL } from "./webgl";
+import { loadMap, statesObject } from "../region/regionData";
 
 const FOV = 40;
 const GLOBE_DIST = 3.4;
@@ -64,6 +65,42 @@ const buildTexture = (highlight) => {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+};
+
+// Redraws the land with state / province borders once the bundled file has arrived.
+const paintStates = (texture, world, countryIds) => {
+  const { width: W, height: H } = texture.image;
+  const ctx = texture.image.getContext("2d");
+  const at = ([lng, lat]) => [((lng + 180) / 360) * W, ((90 - lat) / 180) * H];
+  const states = statesObject(world);
+  ctx.fillStyle = "#dfe8f3";
+  ctx.fillRect(0, 0, W, H);
+  feature(world, states).features.forEach((f) => {
+    const g = f.geometry;
+    const polys = g?.type === "Polygon" ? [g.coordinates] : g?.type === "MultiPolygon" ? g.coordinates : [];
+    ctx.beginPath();
+    polys.forEach((rings) => rings.forEach((ring) => {
+      ring.forEach((p, i) => (i === 0 ? ctx.moveTo(...at(p)) : ctx.lineTo(...at(p))));
+      ctx.closePath();
+    }));
+    ctx.fillStyle = countryIds.has(f.properties.iso_a2) ? "#c9d7fb" : "#ffffff";
+    ctx.fill("evenodd");
+  });
+  const strokeMesh = (filter, style, width) => {
+    ctx.beginPath();
+    mesh(world, states, filter).coordinates.forEach((line) => line.forEach((p, i) => {
+      // the dataset is cut along ±180° and at the pole; those cuts are not borders
+      const cut = i > 0 && ((Math.abs(p[0]) > 179.9 && Math.abs(line[i - 1][0]) > 179.9) || p[1] < -89.9);
+      if (i === 0 || cut) ctx.moveTo(...at(p)); else ctx.lineTo(...at(p));
+    }));
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  const country = (g) => g.properties.country;
+  strokeMesh((a, b) => a !== b && country(a) === country(b), "rgba(90,110,140,0.35)", 0.8);
+  strokeMesh((a, b) => a === b || country(a) !== country(b), "rgba(70,90,120,0.75)", 1.5);
+  texture.needsUpdate = true;
 };
 
 const vertexShader = /* glsl */ `
@@ -289,7 +326,15 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
 
     apiRef.current = { setMode, focus, setLabels, wake };
 
+    let live = true;
+    loadMap("world-states").then((world) => {
+      if (!live) return;
+      paintStates(texture, world, new Set(sites.map((s) => s.countryId)));
+      wake();
+    }, (e) => console.warn("[globe] state borders unavailable, keeping country borders", e));
+
     return () => {
+      live = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
       el.removeEventListener("pointerdown", onDown);

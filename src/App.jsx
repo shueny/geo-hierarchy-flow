@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GlobeMap from "./components/GlobeMap";
 import HierarchyFlow from "./components/HierarchyFlow";
 import HallView from "./components/HallView";
+import RegionMap from "./region/RegionMap";
 import Icon from "./components/Icon";
 import { Segmented, StatusBadge, SidePanel } from "./components/ui";
 import { COUNTRIES, ALL_SITES, HIGHLIGHT_NUMERIC, STATUSES, findSite, findHall, countRacks } from "./data/sites";
@@ -32,7 +33,7 @@ const Legend = () => {
   );
 };
 
-const ModeToggle = ({ mode, setMode }) => {
+const ModeToggle = ({ mode, setMode, extra = [] }) => {
   const { t } = useLang();
   return (
     <Segmented
@@ -40,7 +41,7 @@ const ModeToggle = ({ mode, setMode }) => {
       size="sm"
       value={mode}
       onChange={setMode}
-      options={[{ key: "3d", label: t("mode.3d") }, { key: "2d", label: t("mode.2d") }]}
+      options={[{ key: "3d", label: t("mode.3d") }, { key: "2d", label: t("mode.2d") }, ...extra]}
     />
   );
 };
@@ -78,19 +79,23 @@ const Globe = (props) => {
 const LayoutA = ({ mode, setMode, openDetail }) => {
   const { t } = useLang();
   const [siteId, setSiteId] = useState(null);
+  const [region, setRegion] = useState(false);
   const site = findSite(siteId);
   const spec = useMemo(() => (site ? { site, depth: 2 } : null), [site]);
+  const changeMode = (m) => { setRegion(m === "region"); if (m !== "region") setMode(m); };
   return (
     <div className="grid-a">
       <section className="card">
         <header className="card__head">
           <h2>{t("map.title")}</h2>
-          <span className="muted small">{t(mode === "3d" ? "map.hint3d" : "map.hint2d")}</span>
+          <span className="muted small">{t(region ? "region.hint" : mode === "3d" ? "map.hint3d" : "map.hint2d")}</span>
           <span className="spacer" />
           <Legend />
-          <ModeToggle mode={mode} setMode={setMode} />
+          <ModeToggle mode={region ? "region" : mode} setMode={changeMode} extra={[{ key: "region", label: t("mode.region") }]} />
         </header>
-        <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} className="globe--tall" />
+        {/* the globe stays mounted: it keeps its camera, and an idle globe draws nothing */}
+        <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} className={`globe--tall${region ? " is-hidden" : ""}`} />
+        {region && <RegionMap selectedId={siteId} onSelect={setSiteId} onWorld={() => setRegion(false)} />}
       </section>
       <section className="card">
         <header className="card__head"><h2>{t("panel.title")}</h2></header>
