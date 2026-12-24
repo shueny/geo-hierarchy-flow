@@ -5,6 +5,7 @@ import HallView from "./components/HallView";
 import CountryNav from "./region/CountryNav";
 import RegionMap from "./region/RegionMap";
 import SettingsLayout from "./settings/SettingsLayout";
+import { usePlacements } from "./placement/usePlacements";
 import { usePlans } from "./plan/usePlans";
 import { useTopology } from "./topology/useTopology";
 import Icon from "./components/Icon";
@@ -38,7 +39,7 @@ const useMedia = (query) => {
   return on;
 };
 
-export const Legend = () => {
+const Legend = () => {
   const { t } = useLang();
   return (
     <div className="legend">
@@ -49,7 +50,7 @@ export const Legend = () => {
   );
 };
 
-export const ModeToggle = ({ mode, setMode, extra = [] }) => {
+const ModeToggle = ({ mode, setMode, extra = [] }) => {
   const { t } = useLang();
   return (
     <Segmented
@@ -257,9 +258,10 @@ const App = () => {
   const [detail, setDetail] = useState(null);
   const [hallId, setHallId] = useState(null);
   // here, so unsaved drafts survive switching layouts
+  const placements = usePlacements();
   const plans = usePlans();
   const topology = useTopology();
-  const unsaved = plans.changes + topology.changes > 0;
+  const unsaved = placements.changes + plans.changes + topology.changes > 0;
   useEffect(() => {
     if (!unsaved) return undefined;
     const warn = (e) => e.preventDefault();
@@ -307,7 +309,7 @@ const App = () => {
         {layout === "A" && <LayoutA key="A" {...props} />}
         {layout === "B" && <LayoutB key="B" {...props} />}
         {layout === "C" && <LayoutC key="C" {...props} />}
-        {layout === "D" && <SettingsLayout key="D" plans={plans} topology={topology} />}
+        {layout === "D" && <SettingsLayout key="D" placements={placements} plans={plans} topology={topology} />}
       </main>
       <footer className="muted small footer">{t("footer")}</footer>
       <DetailPanel detail={detail} onClose={closeDetail} />

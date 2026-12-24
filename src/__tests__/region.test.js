@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Raycaster, Vector3 } from "three";
 import { rayToLngLat, surfacePoint } from "../components/globeMath";
-import { parsePlacements } from "../placement/placements";
+import { countMoved, parsePlacements } from "../placement/placements";
 import { clusterPoints, labelSides } from "../markers/markerLayout";
 import { ALL_SITES, COUNTRIES, UNPLACED_SITES, spaceUsed } from "../data/sites";
 import { countryRegions, placeAt, pointInside, regionsAt, regionsInAddress } from "../region/regionData";
@@ -99,4 +99,10 @@ describe("ring markers", () => {
     expect(spaceUsed([{ rooms: [{ racks: [{ uUsed: 21, uTotal: 42 }, { uUsed: 42, uTotal: 42 }] }] }])).toBeCloseTo(0.75);
     expect(spaceUsed(UNPLACED_SITES)).toBeNull();
   });
+});
+
+it("counts sites that moved, were added or taken back", () => {
+  const a = { A: { lng: 1, lat: 2 }, B: { lng: 3, lat: 4 } };
+  expect(countMoved(a, a)).toBe(0);
+  expect(countMoved(a, { A: { lng: 1, lat: 2.5 }, C: { lng: 0, lat: 0 } })).toBe(3);
 });

@@ -7,7 +7,7 @@ import TopologyEditor from "../topology/TopologyEditor";
 
 const TABS = ["sites", "plan", "network"];
 
-const SettingsLayout = ({ plans, topology }) => {
+const SettingsLayout = ({ placements, plans, topology }) => {
   const { t, lang } = useLang();
   const id = useId();
   const [tab, setTab] = useState("sites");
@@ -19,8 +19,8 @@ const SettingsLayout = ({ plans, topology }) => {
     setTab(next);
     document.getElementById(`${id}-${next}`).focus();
   };
-  const store = { plan: plans, network: topology }[tab]; // the tabs that save with the buttons below
-  const at = store?.savedAt && new Date(store.savedAt).toLocaleString(lang === "zh" ? "zh-TW" : "en", { dateStyle: "short", timeStyle: "short" });
+  const store = { sites: placements, plan: plans, network: topology }[tab]; // each tab has its own draft
+  const at = store.savedAt && new Date(store.savedAt).toLocaleString(lang === "zh" ? "zh-TW" : "en", { dateStyle: "short", timeStyle: "short" });
   return (
     <section className="settings">
       <div className="tabs" role="tablist" aria-label={t("layout.D")}>
@@ -32,19 +32,17 @@ const SettingsLayout = ({ plans, topology }) => {
         ))}
       </div>
       <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`}>
-        {tab === "sites" && <PlacementLayout />}
+        {tab === "sites" && <PlacementLayout store={placements} />}
         {tab === "plan" && <FloorPlanEditor plans={plans} />}
         {tab === "network" && <TopologyEditor store={topology} />}
       </div>
-      {store && (
-        <footer className="settings__foot">
-          <span role="status">{store.changes ? t("settings.unsaved", { n: store.changes }) : message ?? t("settings.clean")}</span>
-          <span>{at ? t("settings.savedAt", { at }) : t("settings.neverSaved")}</span>
-          <span className="spacer" />
-          <button type="button" className="fp-btn fp-btn--grey" disabled={!store.changes} onClick={() => { store.cancel(); setMessage(t("settings.cancelled")); }}>{t("settings.cancel")}</button>
-          <button type="button" className="fp-btn fp-btn--primary" disabled={!store.changes} onClick={() => setMessage(t(store.save() ? "settings.saved" : "settings.saveFailed"))}>{t("settings.save")}</button>
-        </footer>
-      )}
+      <footer className="settings__foot">
+        <span role="status">{store.changes ? t("settings.unsaved", { n: store.changes }) : message ?? t("settings.clean")}</span>
+        <span>{at ? t("settings.savedAt", { at }) : t("settings.neverSaved")}</span>
+        <span className="spacer" />
+        <button type="button" className="fp-btn fp-btn--grey" disabled={!store.changes} onClick={() => { store.cancel(); setMessage(t("settings.cancelled")); }}>{t("settings.cancel")}</button>
+        <button type="button" className="fp-btn fp-btn--primary" disabled={!store.changes} onClick={() => setMessage(t(store.save() ? "settings.saved" : "settings.saveFailed"))}>{t("settings.save")}</button>
+      </footer>
     </section>
   );
 };

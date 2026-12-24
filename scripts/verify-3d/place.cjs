@@ -23,12 +23,15 @@ const until = async (fn, maxMs = 20000) => {
 };
 const card = (name) => page.locator(".place-card", { hasText: name });
 const middle = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("geo-hierarchy-flow.placements") || "{}"));
+// placements are a draft until saved: press Save if there is anything to save, then read
+const press = async () => { const b = page.getByRole("button", { name: "儲存", exact: true }); if (await b.count() && await b.isEnabled()) await b.click(); };
+const saved = async () => (await press(), page.evaluate(() => JSON.parse(localStorage.getItem("geo-hierarchy-flow.placements") || "{}")));
 const notice = () => page.locator(".place-notice").innerText();
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // ring centre of a marker that stands for exactly this site
 const marker = (id) => page.evaluate((key) => {
-  const r = document.querySelector(`.marker[data-sites="${key}"] .ring`)?.getBoundingClientRect();
+  // the world map stays mounted, hidden, behind a country: its rings have no size
+  const r = [...document.querySelectorAll(`.marker[data-sites="${key}"] .ring`)].map((x) => x.getBoundingClientRect()).find((x) => x.width);
   return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, id);
 // waits until the marker stops moving (a camera flight or the unfolding map)
@@ -66,6 +69,7 @@ const drag = async (from, to, release = true) => {
   await still("SYD1");
 
   const cards = await page.locator(".place-card").evaluateAll((l) => l.map((c) => c.classList.contains("is-unplaced")));
+  await check("[list] as drawn: plain headings, no toolbar", (await page.locator(".place-list h3").allInnerTexts()).join() === "未放置機房 2,全部的機房 11" && !(await page.getByText("3D 地球").count()));
   await check("[list] unmarked sites come first, each with a pin; then the marked ones", cards.join() === [true, true, ...Array(11).fill(false)].join() && (await page.locator(".place-card__pin").count()) === 2);
 
   // —— list → flat map ——
@@ -102,19 +106,22 @@ const drag = async (from, to, release = true) => {
   await page.mouse.up();
   await check("Escape cancels a drag", JSON.stringify(await saved()) === now && !(await page.locator(".place-ghost").count()));
 
-  // —— globe ——
-  await page.getByText("3D 地球", { exact: true }).click();
-  await still("SYD1");
-  const onGlobe = { x: map.x + map.width * 0.5, y: map.y + map.height * 0.62 };
-  // taken by the pin itself: its needle, not the pointer, marks the spot
+  // —— the pin itself, then Cancel ——
   const icon = await card("慕尼黑機房").locator(".pushpin").boundingBox();
   const hold = { x: icon.x + 20, y: icon.y + 12 };
-  await drag(hold, { x: onGlobe.x + hold.x - icon.x - 3, y: onGlobe.y + hold.y - icon.y - 29 });
-  await page.waitForTimeout(1500);
-  await check("[globe] the pin appears where the pointer let go", gap(await marker("MUC1"), onGlobe) < 8, `${gap(await marker("MUC1"), onGlobe).toFixed(1)} px off`);
+  const goal = { x: map.x + map.width * 0.5, y: map.y + map.height * 0.6 };
+  await drag(hold, { x: goal.x + hold.x - icon.x - 3, y: goal.y + hold.y - icon.y - 29 });
+  await until(() => marker("MUC1"));
+  await check("[2D] taken by its pin, the needle marks the spot", gap(await marker("MUC1"), goal) < 3, `${gap(await marker("MUC1"), goal).toFixed(1)} px off`);
+  await check("[draft] one unsaved change", (await page.locator(".settings__foot").innerText()).includes("變更 1 項"));
+  await page.getByRole("tab", { name: "平面圖設定" }).click();
+  await page.getByRole("tab", { name: "地區與據點" }).click();
+  await check("[draft] it survives another tab", !(await card("慕尼黑機房").locator(".place-card__pin").count()));
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await check("[draft] Cancel takes it back", await until(() => card("慕尼黑機房").locator(".place-card__pin").count()) && JSON.stringify(await saved()) === now);
 
   // —— regions ——
-  await page.getByText("行政區", { exact: true }).click();
+  await page.locator(".region__bar select").selectOption("TW");
   await page.waitForSelector(".region-label");
   await page.waitForTimeout(1500);
   const hualien = page.locator(".region-label", { hasText: /^花蓮縣$/ });

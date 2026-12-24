@@ -19,6 +19,22 @@ export const readPlacements = (knownIds) => {
   try { return parsePlacements(window.localStorage.getItem(KEY), knownIds); } catch { return {}; }
 };
 
-export const savePlacements = (placements) => {
-  try { window.localStorage.setItem(KEY, JSON.stringify(placements)); } catch { /* private mode: kept for this visit */ }
+export const readSavedAt = () => {
+  try {
+    const at = window.localStorage.getItem(`${KEY}.at`);
+    return Number.isNaN(Date.parse(at)) ? null : at;
+  } catch { return null; }
 };
+
+/** false when the browser refuses to store it */
+export const savePlacements = (placements, at) => {
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(placements));
+    window.localStorage.setItem(`${KEY}.at`, at);
+    return true;
+  } catch { return false; }
+};
+
+/** Number of sites that stand somewhere else. */
+export const countMoved = (a, b) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((id) => a[id]?.lng !== b[id]?.lng || a[id]?.lat !== b[id]?.lat).length;

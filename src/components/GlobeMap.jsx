@@ -23,20 +23,19 @@ const FLAT_H = flatY(LAT_MAX) - flatY(LAT_MIN);
 const FLAT_Y = (flatY(LAT_MAX) + flatY(LAT_MIN)) / 2;
 // the globe starts on the Asia-Pacific sites, wherever the flat map is centred
 const GLOBE_HOME = surfacePoint(12, 121, 0).pos.multiplyScalar(GLOBE_DIST);
-const SEA = "#f4f5f9"; // same as .globe's background, so the flat map has no edge
 const LAND = "#d0d2d6";
 const BORDER = "#eceef2";
 
-const paintSea = (ctx, W, H) => {
-  ctx.fillStyle = SEA;
+const paintSea = (ctx, W, H, sea) => {
+  ctx.fillStyle = sea;
   ctx.fillRect(0, 0, W, H);
 };
 
-const createTexture = () => {
+const createTexture = (sea) => {
   const canvas = document.createElement("canvas");
   canvas.width = 4096;
   canvas.height = 2048;
-  paintSea(canvas.getContext("2d"), canvas.width, canvas.height);
+  paintSea(canvas.getContext("2d"), canvas.width, canvas.height, sea);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -45,12 +44,12 @@ const createTexture = () => {
 };
 
 // Plain grey land with thin country borders. States have their own map (region/).
-const paintLand = (texture, world) => {
+const paintLand = (texture, world, sea) => {
   const { width: W, height: H } = texture.image;
   const ctx = texture.image.getContext("2d");
   const at = ([lng, lat]) => [((lng + 180) / 360) * W, ((90 - lat) / 180) * H];
   const states = statesObject(world);
-  paintSea(ctx, W, H);
+  paintSea(ctx, W, H, sea);
   ctx.beginPath();
   feature(world, states).features.forEach((f) => polygonsOf(f.geometry).forEach((rings) => rings.forEach((ring) => {
     ring.forEach((p, i) => (i === 0 ? ctx.moveTo(...at(p)) : ctx.lineTo(...at(p))));
@@ -110,11 +109,12 @@ const fragmentShader = /* glsl */ `
  * @param selectedId selected site (its marker is marked)
  * @param focusId    site to fly the camera to (flies on change)
  * @param inset      pixels covered by a panel on the right: the map centres in what is left
+ * @param sea        water colour, fixed on mount: the container's background, so the flat map has no edge
  * @param fallback   text shown when WebGL is unavailable
  * @param pickRef    receives (clientX, clientY) => { lng, lat } | null
  * The rest (onSelect, onOpenCountry, onGrab, soloId, compact) goes to MarkerLayer.
  */
-const GlobeMap = ({ mode = "3d", sites, selectedId, focusId, inset = 0, fallback, pickRef, className = "", ...markerProps }) => {
+const GlobeMap = ({ mode = "3d", sites, selectedId, focusId, inset = 0, sea = "#f4f5f9", fallback, pickRef, className = "", ...markerProps }) => {
   const hostRef = useRef(null);
   const markersRef = useRef(null);
   const apiRef = useRef(null);
@@ -142,7 +142,7 @@ const GlobeMap = ({ mode = "3d", sites, selectedId, focusId, inset = 0, fallback
     controls.maxDistance = 8;
     controls.screenSpacePanning = true;
 
-    const texture = createTexture();
+    const texture = createTexture(sea);
     const uniforms = { uMorph: { value: 0 }, uLon0: { value: LON0 }, uMap: { value: texture } };
     const geometry = new THREE.PlaneGeometry(1, 1, 256, 128);
     const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide });
@@ -272,7 +272,7 @@ const GlobeMap = ({ mode = "3d", sites, selectedId, focusId, inset = 0, fallback
     let live = true;
     loadMap("world-states").then((world) => {
       if (!live) return;
-      paintLand(texture, world);
+      paintLand(texture, world, sea);
       wake();
     }, (e) => console.warn("[globe] boundary file unavailable, the map stays empty", e));
 
@@ -299,7 +299,7 @@ const GlobeMap = ({ mode = "3d", sites, selectedId, focusId, inset = 0, fallback
 
   if (!webgl) return <div className={`globe globe--fallback ${className}`}>{fallback}</div>;
   return (
-    <div className={`globe ${className}`}>
+    <div className={`globe ${className}`} style={{ background: sea }}>
       <div ref={hostRef} className="globe__canvas" />
       <MarkerLayer ref={markersRef} sites={sites} selectedId={selectedId} {...markerProps} />
     </div>
