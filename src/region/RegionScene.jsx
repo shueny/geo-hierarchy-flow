@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { CylinderGeometry, ExtrudeGeometry, Path, Shape, SphereGeometry, Vector2 } from "three";
+import { CylinderGeometry, ExtrudeGeometry, Path, Plane, Raycaster, Shape, SphereGeometry, Vector2, Vector3 } from "three";
 import SlimCanvas from "../components/hall3d/SlimCanvas";
 import { STATUS_COLOR } from "../components/colors";
 import { fitRegions, labelPoint } from "./regionMath";
@@ -39,7 +39,7 @@ const Block = ({ region, geometry, label, active, showLabel, drillable, onHover,
   </group>
 );
 
-const Pin = ({ site, at, geo, selected, onSelect }) => {
+const Pin = ({ site, at, geo, selected, onSelect, onGrab }) => {
   const size = selected ? 1.5 : 1;
   return (
     <group position={[at[0], at[1], THICK]} scale={size}>
@@ -53,21 +53,29 @@ const Pin = ({ site, at, geo, selected, onSelect }) => {
         <meshBasicMaterial color={STATUS_COLOR[site.status]} />
       </mesh>
       <Html position={[0, 0, 0.95]} center zIndexRange={[20, 10]}>
-        <button type="button" className={`region-pin${selected ? " is-selected" : ""}`} onClick={() => onSelect(site.id)}>{site.text}</button>
+        <button
+          type="button" className={`region-pin${selected ? " is-selected" : ""}${onGrab ? " is-movable" : ""}`} onClick={() => onSelect(site.id)}
+          // the label sits inside the canvas wrapper: without this the camera would orbit too
+          onPointerDown={(e) => { if (onGrab) { e.stopPropagation(); onGrab(e.nativeEvent, site.id, at); } }}
+        >{site.text}</button>
       </Html>
     </group>
   );
 };
 
-const Scene = ({ regions, sites, selectedId, drillable, onOpen, onSelect }) => {
+const TOP = new Plane(new Vector3(0, 1, 0), -THICK); // the blocks' upper face, where pins stand
+
+const Scene = ({ regions, sites, selectedId, targetId, drillable, onOpen, onSelect, onGrab, pickRef }) => {
   const [hoverId, setHoverId] = useState(null);
   const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
   const controls = useRef();
 
-  const { blocks, toPlan } = useMemo(() => {
+  const { blocks, toPlan, fromPlan } = useMemo(() => {
     const fit = fitRegions(regions, WIDTH, HEIGHT);
     return {
       toPlan: fit.toPlan,
+      fromPlan: fit.fromPlan,
       blocks: fit.regions.map(({ feature, polygons }) => ({
         id: feature.id,
         label: labelPoint(polygons),
@@ -76,6 +84,28 @@ const Scene = ({ regions, sites, selectedId, drillable, onOpen, onSelect }) => {
     };
   }, [regions]);
   useEffect(() => () => blocks.forEach((b) => b.geometry.dispose()), [blocks]);
+
+  useEffect(() => {
+    if (!pickRef) return undefined;
+    const raycaster = new Raycaster();
+    const hit = new Vector3();
+    pickRef.current = (x, y) => {
+      const r = gl.domElement.getBoundingClientRect();
+      const ndc = new Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2);
+      if (!(Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1)) return null;
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster.ray.intersectPlane(TOP, hit) ? fromPlan(hit.x, -hit.z) : null;
+    };
+    return () => { pickRef.current = null; };
+  }, [pickRef, gl, camera, fromPlan]);
+
+  // The label is grabbed well above the ground, so hand over where the pin's foot is on screen:
+  // dropping by pointer position would make every small move jump north.
+  const grabPin = onGrab && ((e, id, [x, y]) => {
+    const r = gl.domElement.getBoundingClientRect();
+    const v = new Vector3(x, THICK, -y).project(camera);
+    onGrab(e, id, { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height });
+  });
 
   const pinGeo = useMemo(() => ({ stem: new CylinderGeometry(0.025, 0.025, 0.6, 8), head: new SphereGeometry(0.13, 20, 14) }), []);
   useEffect(() => () => { pinGeo.stem.dispose(); pinGeo.head.dispose(); }, [pinGeo]);
@@ -92,12 +122,12 @@ const Scene = ({ regions, sites, selectedId, drillable, onOpen, onSelect }) => {
         {blocks.map((b) => byId.has(b.id) && (
           <Block
             key={b.id} region={byId.get(b.id)} geometry={b.geometry} label={b.label}
-            active={b.id === hoverId} showLabel={blocks.length <= MAX_LABELS} drillable={drillable}
+            active={b.id === (targetId ?? hoverId)} showLabel={blocks.length <= MAX_LABELS} drillable={drillable}
             onHover={setHoverId} onOpen={onOpen}
           />
         ))}
         {sites.map((s) => (
-          <Pin key={s.id} site={s} at={toPlan(s.lng, s.lat)} geo={pinGeo} selected={s.id === selectedId} onSelect={onSelect} />
+          <Pin key={s.id} site={s} at={toPlan(s.lng, s.lat)} geo={pinGeo} selected={s.id === selectedId} onSelect={onSelect} onGrab={grabPin} />
         ))}
       </group>
       <OrbitControls ref={controls} makeDefault maxPolarAngle={Math.PI / 2.3} minDistance={3} maxDistance={18} />

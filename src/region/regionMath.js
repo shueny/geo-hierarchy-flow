@@ -20,19 +20,46 @@ const boxOf = (points) => {
   return b;
 };
 
+const inverseMercator = ([x, y]) => [x / RAD, (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / RAD];
+const NEAR = 12 * RAD;
+
+// The mainland: boxes closer than NEAR belong together, and the group with the most area wins.
+// Otherwise French Guiana would push France into a corner.
+const mainGroup = (polygons) => {
+  const items = polygons.map((rings) => ({ rings, box: boxOf(rings[0]), area: ringArea(rings[0]) }));
+  const groups = [];
+  while (items.length) {
+    const group = [items.pop()];
+    for (let i = 0; i < group.length; i++) {
+      const [ax0, ay0, ax1, ay1] = group[i].box;
+      for (let j = items.length - 1; j >= 0; j--) {
+        const [bx0, by0, bx1, by1] = items[j].box;
+        if (Math.max(ax0 - bx1, bx0 - ax1, ay0 - by1, by0 - ay1) < NEAR) group.push(...items.splice(j, 1));
+      }
+    }
+    groups.push(group);
+  }
+  const area = (g) => g.reduce((sum, p) => sum + p.area, 0);
+  return groups.reduce((a, b) => (area(b) > area(a) ? b : a)).map((p) => p.rings);
+};
+
 /**
  * Fits features into a width × height plan. Far-off islands must not shrink the mainland, so the
- * fit only looks at polygons holding at least 1% of the total area; anything that then falls
- * well outside the plan (Dongsha, Hawaii-like outliers) is dropped.
+ * fit only looks at polygons holding at least 1% of the total area, and of those at the main
+ * group; anything that then falls well outside the plan (Dongsha, French Guiana) is dropped.
  */
 export const fitRegions = (features, width, height) => {
+  const lngs = features.flatMap((f) => polygonsOf(f.geometry).map((rings) => rings[0][0][0]));
+  // a country on both sides of 180° (Russia, Fiji) is laid out east of it in one piece
+  const across = lngs.some((x) => x > 150) && lngs.some((x) => x < -150);
+  const project = ([lng, lat]) => mercator([across && lng < 0 ? lng + 360 : lng, lat]);
   const projected = features.map((f) => ({
     feature: f,
-    polygons: polygonsOf(f.geometry).map((rings) => rings.map((r) => r.map(mercator))),
+    polygons: polygonsOf(f.geometry).map((rings) => rings.map((r) => r.map(project))),
   }));
   const all = projected.flatMap((p) => p.polygons);
   const total = all.reduce((sum, rings) => sum + ringArea(rings[0]), 0);
-  const main = all.filter((rings) => ringArea(rings[0]) >= total * 0.01);
+  const main = mainGroup(all.filter((rings) => ringArea(rings[0]) >= total * 0.01));
   const [x0, y0, x1, y1] = boxOf(main.flatMap((rings) => rings[0]));
   const scale = Math.min(width / (x1 - x0), height / (y1 - y0));
   const place = ([x, y]) => [(x - (x0 + x1) / 2) * scale, (y - (y0 + y1) / 2) * scale];
@@ -46,7 +73,14 @@ export const fitRegions = (features, width, height) => {
         .filter(([outer]) => outer.every(([x, y]) => Math.abs(x) <= limitX && Math.abs(y) <= limitY)),
     }))
     .filter((r) => r.polygons.length > 0);
-  return { regions, toPlan: (lng, lat) => place(mercator([lng, lat])) };
+  return {
+    regions,
+    toPlan: (lng, lat) => place(project([lng, lat])),
+    fromPlan: (x, y) => {
+      const [lng, lat] = inverseMercator([x / scale + (x0 + x1) / 2, y / scale + (y0 + y1) / 2]);
+      return { lng: lng > 180 ? lng - 360 : lng, lat };
+    },
+  };
 };
 
 export const inRings = ([x, y], rings) => {
@@ -94,16 +128,26 @@ export const labelPoint = (polygons) => {
   return best.p;
 };
 
+const boxes = new WeakMap();
+const featureBox = (f) => {
+  if (!boxes.has(f)) boxes.set(f, boxOf(polygonsOf(f.geometry).flatMap((rings) => rings[0])));
+  return boxes.get(f);
+};
+
 /**
  * Which feature holds this point. Simplified coastlines can leave a real place just outside its
  * polygon (Manhattan does), so fall back to the nearest edge within maxDeg degrees; else null.
  */
 export const locate = (features, lng, lat, maxDeg = 0.3) => {
   const p = [lng, lat];
-  const hit = features.find((f) => polygonsOf(f.geometry).some((rings) => inRings(p, rings)));
+  const near = features.filter((f) => {
+    const [x0, y0, x1, y1] = featureBox(f);
+    return lng >= x0 - maxDeg && lng <= x1 + maxDeg && lat >= y0 - maxDeg && lat <= y1 + maxDeg;
+  });
+  const hit = near.find((f) => polygonsOf(f.geometry).some((rings) => inRings(p, rings)));
   if (hit) return hit;
   let best = { f: null, d: maxDeg };
-  features.forEach((f) => polygonsOf(f.geometry).forEach((rings) => {
+  near.forEach((f) => polygonsOf(f.geometry).forEach((rings) => {
     const d = edgeDistance(p, rings);
     if (d < best.d) best = { f, d };
   }));

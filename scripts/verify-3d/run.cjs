@@ -1,12 +1,12 @@
 // Serves dist/ with `vite preview`, runs a browser suite against it, and stops the server.
 //   npm run build && npm run verify:hall      (or verify:globe)
-//   node scripts/verify-3d/run.cjs hall|globe
+//   node scripts/verify-3d/run.cjs hall|globe|place
 const { spawn } = require("node:child_process");
 const http = require("node:http");
 const path = require("node:path");
 
 const suite = process.argv[2];
-if (!["hall", "globe"].includes(suite)) { console.error("usage: run.cjs hall|globe"); process.exit(2); }
+if (!["hall", "globe", "place"].includes(suite)) { console.error("usage: run.cjs hall|globe|place"); process.exit(2); }
 const PORT = process.env.VERIFY_PORT || "4199";
 const url = `http://localhost:${PORT}/`;
 const root = path.join(__dirname, "..", "..");

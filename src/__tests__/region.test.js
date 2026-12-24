@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ALL_SITES, COUNTRIES } from "../data/sites";
-import { countryRegions, regionsAt, twTowns } from "../region/regionData";
+import { Raycaster, Vector3 } from "three";
+import { rayToLngLat, surfacePoint } from "../components/globeMath";
+import { parsePlacements } from "../placement/placements";
+import { ALL_SITES, COUNTRIES, UNPLACED_SITES } from "../data/sites";
+import { countryRegions, placeAt, pointInside, regionsAt, regionsInAddress, twTowns } from "../region/regionData";
 import { fitRegions, inRings, labelPoint } from "../region/regionMath";
 
 const read = (f) => JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url)));
@@ -37,5 +40,48 @@ describe("region shapes", () => {
     const ntpc = fit.regions.find((r) => r.feature.name.zh === "新北市");
     const p = labelPoint(ntpc.polygons);
     expect(ntpc.polygons.some((rings) => inRings(p, rings))).toBe(true);
+  });
+});
+
+describe("dropping a site", () => {
+  it("knows country and regions anywhere on earth", () => {
+    expect(placeAt(maps, 2.35, 48.86)).toMatchObject({ countryId: "FR", regions: [{ name: { en: "Île-de-France" } }] });
+    expect(placeAt(maps, 121.391, 25.078).regions.map((r) => r.name.zh)).toEqual(["新北市", "林口區"]);
+    expect(placeAt(maps, 44.06, 9.56).countryId).toBe("Somaliland"); // no ISO code
+    expect(placeAt(maps, -30, 30)).toEqual({ countryId: null, regions: [] });
+  });
+  it("turns a plan position back into the same coordinates, also across 180°", () => {
+    [["TW", 121.5, 25], ["FR", 2.35, 48.86], ["RU", 37.6, 55.7], ["RU", -175, 66]].forEach(([id, lng, lat]) => {
+      const fit = fitRegions(countryRegions(maps, id), 8.6, 7);
+      const back = fit.fromPlan(...fit.toPlan(lng, lat));
+      expect(back.lng).toBeCloseTo(lng, 6);
+      expect(back.lat).toBeCloseTo(lat, 6);
+    });
+  });
+  it("fills the plan with metropolitan France, not with the gap to French Guiana", () => {
+    const [x0] = fitRegions(countryRegions(maps, "FR"), 8.6, 7).toPlan(-4.8, 48.4); // Brest
+    const [x1] = fitRegions(countryRegions(maps, "FR"), 8.6, 7).toPlan(7.75, 48.58); // Strasbourg
+    expect(x1 - x0).toBeGreaterThan(4);
+  });
+  it("reads the globe and the flat map back at the marker's position", () => {
+    [0, 1].forEach((m) => [[121.5, 25], [-77, 39], [151, -33]].forEach(([lng, lat]) => {
+      const { pos, normal } = surfacePoint(lat, lng, m);
+      const ray = new Raycaster(pos.clone().addScaledVector(normal, 2), normal.clone().negate()).ray;
+      const back = rayToLngLat(ray, m);
+      expect(back.lng).toBeCloseTo(lng, 5);
+      expect(back.lat).toBeCloseTo(lat, 5);
+    }));
+    expect(rayToLngLat({ origin: new Vector3(0, 5, 5), direction: new Vector3(0, 0, -1) }, 0)).toBeNull();
+  });
+  it("suggests a region from each address, with a point inside it", () => {
+    const found = UNPLACED_SITES.map((s) => regionsInAddress(maps, s.countryId, s.address));
+    expect(found.map((p) => p.map((r) => r.name.zh))).toEqual([["桃園市", "龜山區"], ["巴伐利亞"]]);
+    const { lng, lat } = pointInside(found[0][1]);
+    expect(placeAt(maps, lng, lat).regions[1].name.zh).toBe("龜山區");
+  });
+  it("ignores broken or unknown saved placements", () => {
+    expect(parsePlacements("{oops", ["A"])).toEqual({});
+    expect(parsePlacements("null", ["A"])).toEqual({});
+    expect(parsePlacements('{"A":{"lng":1,"lat":2},"B":{"lng":1,"lat":2},"C":{"lng":999,"lat":0}}', ["A", "C"])).toEqual({ A: { lng: 1, lat: 2 } });
   });
 });

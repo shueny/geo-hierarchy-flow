@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "verify:hall": "node scripts/verify-3d/run.cjs hall",
-    "verify:globe": "node scripts/verify-3d/run.cjs globe"
+    "verify:globe": "node scripts/verify-3d/run.cjs globe",
+    "verify:place": "node scripts/verify-3d/run.cjs place"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

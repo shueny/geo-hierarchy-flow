@@ -27,6 +27,30 @@ export const surfacePoint = (latDeg, lngDeg, m, lift = 0) => {
 };
 
 /**
+ * The inverse, for dropping things on the map: where a ray { origin, direction } meets the globe
+ * (m < 0.5) or the flat map, as { lng, lat } in degrees. null when it misses.
+ */
+export const rayToLngLat = ({ origin, direction }, m) => {
+  let lon;
+  let lat;
+  if (m >= 0.5) {
+    const t = (1 - origin.z) / direction.z;
+    if (!(t > 0)) return null;
+    lon = origin.x + direction.x * t;
+    lat = origin.y + direction.y * t;
+    if (Math.abs(lon) > Math.PI || Math.abs(lat) > Math.PI / 2) return null;
+  } else {
+    const b = origin.dot(direction);
+    const d = b * b - (origin.lengthSq() - 1);
+    if (d < 0 || -b - Math.sqrt(d) <= 0) return null;
+    const p = origin.clone().addScaledVector(direction, -b - Math.sqrt(d));
+    lon = Math.atan2(p.x, p.z);
+    lat = Math.asin(Math.max(-1, Math.min(1, p.y)));
+  }
+  return { lng: THREE.MathUtils.radToDeg(wrapPi(lon + LON0)), lat: THREE.MathUtils.radToDeg(lat) };
+};
+
+/**
  * Unwraps a ring's longitudes so consecutive points never jump by more than 180°.
  * Rings that cross the antimeridian (Russia, Fiji) would otherwise be filled as a
  * band across the whole map.

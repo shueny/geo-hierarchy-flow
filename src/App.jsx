@@ -3,14 +3,15 @@ import GlobeMap from "./components/GlobeMap";
 import HierarchyFlow from "./components/HierarchyFlow";
 import HallView from "./components/HallView";
 import RegionMap from "./region/RegionMap";
+import PlacementLayout from "./placement/PlacementLayout";
 import Icon from "./components/Icon";
 import { Segmented, StatusBadge, SidePanel } from "./components/ui";
 import { COUNTRIES, ALL_SITES, HIGHLIGHT_NUMERIC, STATUSES, findSite, findHall, countRacks } from "./data/sites";
 import { useLang } from "./i18n";
 
-const LAYOUTS = ["A", "B", "C"];
+const LAYOUTS = ["A", "B", "C", "D"];
 
-// ?layout=A|B|C — shareable and reload-stable
+// ?layout=A|B|C|D — shareable and reload-stable
 const readLayout = () => {
   const v = new URLSearchParams(window.location.search).get("layout");
   return LAYOUTS.includes(v) ? v : "A";
@@ -22,7 +23,7 @@ const writeLayout = (v) => {
   window.history.replaceState(null, "", url);
 };
 
-const Legend = () => {
+export const Legend = () => {
   const { t } = useLang();
   return (
     <div className="legend">
@@ -33,7 +34,7 @@ const Legend = () => {
   );
 };
 
-const ModeToggle = ({ mode, setMode, extra = [] }) => {
+export const ModeToggle = ({ mode, setMode, extra = [] }) => {
   const { t } = useLang();
   return (
     <Segmented
@@ -61,7 +62,7 @@ const SiteSummary = ({ site }) => {
 };
 
 // Map wrapper that every layout shares: knows the data, labels and fallback text.
-const Globe = (props) => {
+export const Globe = (props) => {
   const { t, pick } = useLang();
   const labelOf = useCallback((s) => pick(s.name), [pick]);
   return (
@@ -79,10 +80,13 @@ const Globe = (props) => {
 const LayoutA = ({ mode, setMode, openDetail }) => {
   const { t } = useLang();
   const [siteId, setSiteId] = useState(null);
-  const [region, setRegion] = useState(false);
+  const [region, setRegion] = useState(null); // null = globe / 2D, else what the region map shows: { countryId, regionId }
   const site = findSite(siteId);
   const spec = useMemo(() => (site ? { site, depth: 2 } : null), [site]);
-  const changeMode = (m) => { setRegion(m === "region"); if (m !== "region") setMode(m); };
+  const changeMode = (m) => {
+    setRegion(m === "region" ? { countryId: site?.countryId ?? "TW", regionId: null } : null);
+    if (m !== "region") setMode(m);
+  };
   return (
     <div className="grid-a">
       <section className="card">
@@ -95,7 +99,7 @@ const LayoutA = ({ mode, setMode, openDetail }) => {
         </header>
         {/* the globe stays mounted: it keeps its camera, and an idle globe draws nothing */}
         <Globe mode={mode} selectedId={siteId} focusId={siteId} onSelect={setSiteId} className={`globe--tall${region ? " is-hidden" : ""}`} />
-        {region && <RegionMap selectedId={siteId} onSelect={setSiteId} onWorld={() => setRegion(false)} />}
+        {region && <RegionMap view={region} setView={setRegion} sites={ALL_SITES} selectedId={siteId} onSelect={setSiteId} onWorld={() => setRegion(null)} />}
       </section>
       <section className="card">
         <header className="card__head"><h2>{t("panel.title")}</h2></header>
@@ -270,6 +274,7 @@ const App = () => {
         {layout === "A" && <LayoutA key="A" {...props} />}
         {layout === "B" && <LayoutB key="B" {...props} />}
         {layout === "C" && <LayoutC key="C" {...props} />}
+        {layout === "D" && <PlacementLayout key="D" />}
       </main>
       <footer className="muted small footer">{t("footer")}</footer>
       <DetailPanel detail={detail} onClose={closeDetail} />

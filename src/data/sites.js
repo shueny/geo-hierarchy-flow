@@ -120,6 +120,12 @@ export const ALL_SITES = COUNTRIES.flatMap((c) =>
   c.sites.map((s) => ({ ...s, countryId: c.id, countryName: c.name })),
 );
 
+/** Known by address only: nobody has put them on the map yet (layout D). */
+export const UNPLACED_SITES = [
+  { id: "TYN1", name: { en: "Taoyuan DC", zh: "桃園機房" }, countryId: "TW", address: "桃園市龜山區", status: "normal" },
+  { id: "MUC1", name: { en: "Munich DC", zh: "慕尼黑機房" }, countryId: "DE", address: "München, Bayern", status: "normal" },
+];
+
 export const HIGHLIGHT_NUMERIC = new Set(COUNTRIES.map((c) => c.numeric).filter(Boolean));
 
 export const findSite = (id) => ALL_SITES.find((s) => s.id === id) || null;

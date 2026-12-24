@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
 import { feature, mesh } from "topojson-client";
 import world from "world-atlas/countries-110m.json";
-import { LON0, surfacePoint, unwrapRing, easeInOutCubic } from "./globeMath";
+import { LON0, surfacePoint, rayToLngLat, unwrapRing, easeInOutCubic } from "./globeMath";
 import { STATUS_COLOR } from "./colors";
 import { hasWebGL } from "./webgl";
 import { loadMap, statesObject } from "../region/regionData";
@@ -19,17 +19,10 @@ const FOV = 40;
 const GLOBE_DIST = 3.4;
 const FLAT_W = Math.PI * 2;
 
-const buildTexture = (highlight) => {
-  const W = 4096;
-  const H = 2048;
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
+// sea plus a graticule every 30°
+const paintSea = (ctx, W, H) => {
   ctx.fillStyle = "#dfe8f3";
   ctx.fillRect(0, 0, W, H);
-
-  // graticule every 30°
   ctx.strokeStyle = "rgba(80,110,150,0.18)";
   ctx.lineWidth = 2;
   for (let lng = -180; lng <= 180; lng += 30) {
@@ -40,6 +33,16 @@ const buildTexture = (highlight) => {
     const y = ((90 - lat) / 180) * H;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
+};
+
+const buildTexture = (highlight) => {
+  const W = 4096;
+  const H = 2048;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  paintSea(ctx, W, H);
 
   const toXY = ([lng, lat]) => [((lng + 180) / 360) * W, ((90 - lat) / 180) * H];
   feature(world, world.objects.countries).features.forEach((f) => {
@@ -64,6 +67,7 @@ const buildTexture = (highlight) => {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  tex.wrapS = THREE.RepeatWrapping; // the shader shifts by LON0; wrapping there with fract() left a seam at 180°
   return tex;
 };
 
@@ -73,8 +77,7 @@ const paintStates = (texture, world, countryIds) => {
   const ctx = texture.image.getContext("2d");
   const at = ([lng, lat]) => [((lng + 180) / 360) * W, ((90 - lat) / 180) * H];
   const states = statesObject(world);
-  ctx.fillStyle = "#dfe8f3";
-  ctx.fillRect(0, 0, W, H);
+  paintSea(ctx, W, H);
   feature(world, states).features.forEach((f) => {
     const g = f.geometry;
     const polys = g?.type === "Polygon" ? [g.coordinates] : g?.type === "MultiPolygon" ? g.coordinates : [];
@@ -127,7 +130,7 @@ const fragmentShader = /* glsl */ `
   varying vec3 vNormal;
   const float PI = 3.141592653589793;
   void main() {
-    vec4 c = texture2D(uMap, vec2(fract(vUv.x + uLon0 / (2.0 * PI)), vUv.y));
+    vec4 c = texture2D(uMap, vec2(vUv.x + uLon0 / (2.0 * PI), vUv.y));
     float light = 0.72 + 0.28 * max(dot(vNormal, normalize(vec3(0.35, 0.45, 1.0))), 0.0);
     gl_FragColor = vec4(c.rgb * mix(light, 1.0, uMorph), 1.0);
   }
@@ -142,13 +145,17 @@ const fragmentShader = /* glsl */ `
  * @param focusId    site to fly the camera to (flies on change)
  * @param onSelect   (siteId) => void
  * @param fallback   text shown when WebGL is unavailable
+ * @param pickRef    receives (clientX, clientY) => { lng, lat } | null
+ * @param onGrab     (pointerEvent, siteId) => void — a marker was pressed; the map holds still until release
  */
-const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId, onSelect, fallback, className = "" }) => {
+const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId, onSelect, fallback, pickRef, onGrab, className = "" }) => {
   const hostRef = useRef(null);
   const labelsRef = useRef(null);
   const apiRef = useRef(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onGrabRef = useRef(onGrab);
+  onGrabRef.current = onGrab;
   const stateRef = useRef({ selectedId, hoverId: null });
   stateRef.current.selectedId = selectedId;
   const webgl = useRef(hasWebGL()).current;
@@ -181,7 +188,7 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
     scene.add(earth);
 
     const markerGeo = new THREE.SphereGeometry(0.018, 16, 12);
-    const markers = sites.map((s) => {
+    const addMarker = (s) => {
       const mat = new THREE.MeshBasicMaterial({ color: STATUS_COLOR[s.status] || STATUS_COLOR.normal });
       const mesh = new THREE.Mesh(markerGeo, mat);
       mesh.userData.siteId = s.id;
@@ -190,7 +197,18 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
       label.className = "globe-label";
       labelsHost.appendChild(label);
       return { site: s, mesh, label };
-    });
+    };
+    let markers = [];
+    const setSites = (list) => {
+      const old = new Map(markers.map((m) => [m.site.id, m]));
+      markers = list.map((s) => {
+        const m = old.get(s.id);
+        old.delete(s.id);
+        return m ? Object.assign(m, { site: s }) : addMarker(s);
+      });
+      old.forEach(({ mesh, label }) => { scene.remove(mesh); mesh.material.dispose(); label.remove(); });
+    };
+    setSites(sites);
 
     let morph = 0;
     let tween = null;
@@ -225,7 +243,7 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
     };
 
     const focus = (siteId) => {
-      const s = sites.find((x) => x.id === siteId);
+      const s = markers.find((x) => x.site.id === siteId)?.site;
       if (!s) return;
       const target = tween ? tween.toMorph : morph;
       const { pos } = surfacePoint(s.lat, s.lng, target);
@@ -242,14 +260,26 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     let downAt = null;
-    const pick = (ev) => {
+    const aim = (x, y) => {
       const r = renderer.domElement.getBoundingClientRect();
-      ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
+      return Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1; // false off the canvas, and NaN while hidden
+    };
+    const pickSurface = (x, y) => (aim(x, y) && !tween ? rayToLngLat(raycaster.ray, morph) : null);
+    const pick = (ev) => {
+      aim(ev.clientX, ev.clientY);
       const hit = raycaster.intersectObjects(markers.filter((m) => m.mesh.visible).map((m) => m.mesh))[0];
       return hit ? hit.object.userData.siteId : null;
     };
-    const onDown = (ev) => { downAt = [ev.clientX, ev.clientY]; };
+    const onDown = (ev) => {
+      downAt = [ev.clientX, ev.clientY];
+      const id = onGrabRef.current && ev.button === 0 ? pick(ev) : null;
+      if (!id) return;
+      controls.enabled = false; // the marker moves, not the map
+      onGrabRef.current(ev, id);
+    };
+    const release = () => { controls.enabled = true; };
     const onUp = (ev) => {
       if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;
       const id = pick(ev);
@@ -265,7 +295,9 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
     };
     for (const type of ["start", "change", "end"]) controls.addEventListener(type, wake);
     const el = renderer.domElement;
-    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerdown", onDown, true); // before OrbitControls sees it
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerleave", onLeave);
@@ -324,7 +356,8 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
     };
     resize(); // sizes the canvas and asks for the first frame
 
-    apiRef.current = { setMode, focus, setLabels, wake };
+    apiRef.current = { setMode, focus, setLabels, setSites, wake };
+    if (pickRef) pickRef.current = pickSurface;
 
     let live = true;
     loadMap("world-states").then((world) => {
@@ -337,7 +370,9 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
       live = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerleave", onLeave);
@@ -350,14 +385,19 @@ const GlobeMap = ({ mode = "3d", sites, labelOf, highlight, selectedId, focusId,
       renderer.dispose();
       el.remove();
       apiRef.current = null;
+      if (pickRef) pickRef.current = null;
     };
-    // sites/highlight are static demo data; the scene is built once
+    // the scene is built once; later site changes go through setSites below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    apiRef.current?.setSites(sites);
+    apiRef.current?.setLabels(labelOf);
+    apiRef.current?.wake();
+  }, [sites, labelOf]);
   useEffect(() => { apiRef.current?.setMode(mode); }, [mode]);
   useEffect(() => { if (focusId) apiRef.current?.focus(focusId); }, [focusId]);
-  useEffect(() => { apiRef.current?.setLabels(labelOf); }, [labelOf]);
   useEffect(() => { apiRef.current?.wake(); }, [selectedId]); // the enlarged marker is drawn by the next frame
 
   if (!webgl) return <div className={`globe globe--fallback ${className}`}>{fallback}</div>;
