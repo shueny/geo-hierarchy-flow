@@ -259,27 +259,25 @@ p { margin: 2px 0 0; }
 .place-list { height: 620px; overflow-y: auto; padding: 12px; }
 .place-list h3 { margin: 12px 0 8px; font-size: 14px; }
 .place-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.place-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.place-card { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .place-card:hover, .place-card.is-selected { border-color: var(--primary); }
 .place-card.is-unplaced { background: #fff8ea; border-color: #f3d9a4; }
 .place-card.is-dragging { opacity: 0.45; }
 .place-card__main { display: grid; gap: 2px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: inherit; }
 .place-card__title { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
-.place-card__hint { font-size: 12px; color: #16794f; }
-.place-card .btn { margin-top: 8px; }
-.btn--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn--primary:hover { color: #fff; filter: brightness(0.94); }
+.place-card__pin { flex: none; padding: 2px; border: 0; background: none; cursor: grab; touch-action: none; border-radius: 6px; }
+.place-card__pin:hover { background: #fdebc8; }
+.pushpin { display: block; }
 .place-map { position: relative; }
 .place-map.is-dropping { box-shadow: inset 0 0 0 2px var(--primary); }
 .place-notice { position: absolute; z-index: 40; left: 12px; bottom: 24px; pointer-events: none; }
 .place-notice > span { display: inline-flex; gap: 12px; padding: 8px 12px; border-radius: 8px; background: #1d2433; color: #fff; font-size: 13px; pointer-events: auto; }
 .place-notice .link { color: #a9c3ff; }
-/* the dot is the drop point: it sits exactly under the pointer */
+/* the needle's end is the drop point (TIP in PlacementLayout.jsx) */
 .place-ghost { position: fixed; z-index: 100; top: 0; left: 0; pointer-events: none; }
-.place-ghost i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--primary); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(16, 24, 40, 0.5); }
+.place-ghost .pushpin { position: absolute; left: -3px; top: -29px; filter: drop-shadow(0 2px 3px rgba(16, 24, 40, 0.35)); }
 .place-ghost span { position: absolute; left: 14px; top: 10px; display: grid; padding: 6px 10px; border-radius: 8px; background: #1d2433; color: #fff; font-size: 12px; white-space: nowrap; }
 .place-ghost.is-off { opacity: 0.6; }
-.place-ghost.is-off i { background: var(--muted); }
 @media (max-width: 900px) { .grid-d { grid-template-columns: 1fr; } .place-list { height: auto; max-height: 320px; } }
 
 /* ── ring markers ── */

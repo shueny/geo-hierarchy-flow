@@ -62,8 +62,11 @@ const drag = async (from, to, release = true) => {
     return r.continue();
   });
   await page.goto(`${base}?layout=D`);
-  await page.waitForSelector(".place-card__hint"); // boundary files are in
+  await page.waitForSelector(".place-card__pin:enabled"); // boundary files are in
   await still("SYD1");
+
+  const cards = await page.locator(".place-card").evaluateAll((l) => l.map((c) => c.classList.contains("is-unplaced")));
+  await check("[list] unmarked sites come first, each with a pin; then the marked ones", cards.join() === [true, true, ...Array(11).fill(false)].join() && (await page.locator(".place-card__pin").count()) === 2);
 
   // —— list → flat map ——
   const map = await page.locator(".globe canvas").boundingBox();
@@ -103,7 +106,10 @@ const drag = async (from, to, release = true) => {
   await page.getByText("3D 地球", { exact: true }).click();
   await still("SYD1");
   const onGlobe = { x: map.x + map.width * 0.5, y: map.y + map.height * 0.62 };
-  await drag(await middle(card("慕尼黑機房").locator(".place-card__title")), onGlobe);
+  // taken by the pin itself: its needle, not the pointer, marks the spot
+  const icon = await card("慕尼黑機房").locator(".pushpin").boundingBox();
+  const hold = { x: icon.x + 20, y: icon.y + 12 };
+  await drag(hold, { x: onGlobe.x + hold.x - icon.x - 3, y: onGlobe.y + hold.y - icon.y - 29 });
   await page.waitForTimeout(1500);
   await check("[globe] the pin appears where the pointer let go", gap(await marker("MUC1"), onGlobe) < 8, `${gap(await marker("MUC1"), onGlobe).toFixed(1)} px off`);
 
@@ -151,6 +157,16 @@ const drag = async (from, to, release = true) => {
   await page.waitForTimeout(1000);
   await shot("district");
 
+  // —— without dragging: pressing the pin uses the address ——
+  const keepAll = await saved();
+  await page.evaluate(() => localStorage.removeItem("geo-hierarchy-flow.placements"));
+  await page.goto(`${base}?layout=D`);
+  await page.locator(".place-card", { hasText: "桃園機房" }).locator(".place-card__pin:enabled").press("Enter");
+  await check("[keyboard] Enter on a pin marks the district in the address", await until(async () => (await notice()).includes("桃園市・龜山區")));
+  await page.evaluate((v) => localStorage.setItem("geo-hierarchy-flow.placements", JSON.stringify(v)), keepAll);
+  await page.goto(`${base}?layout=D`);
+  await page.waitForSelector(".place-card");
+
   // —— saved ——
   const keep = JSON.stringify(await saved());
   await page.goto(`${base}?layout=D`);
@@ -177,7 +193,7 @@ const drag = async (from, to, release = true) => {
   const mouse = page;
   page = await ctx.newPage();
   await page.goto(`${base}?layout=D`);
-  await page.waitForSelector(".place-card__hint");
+  await page.waitForSelector(".place-card__pin:enabled");
   await still("SYD1");
   const cdp = await ctx.newCDPSession(page);
   const touch = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });

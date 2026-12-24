@@ -9,12 +9,26 @@ import { useRegionMaps } from "../region/useRegionMaps";
 import { readPlacements, savePlacements } from "./placements";
 import { useDragToMap } from "./useDragToMap";
 
+// A tilted pushpin; its needle ends at (3, 29) of the 32 × 32 box, which is the spot it marks.
+const TIP = { x: 3, y: 29 };
+const PushPin = () => (
+  <svg className="pushpin" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M3 29 L13 19" stroke="#7d8696" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M8 14 L18 24 L20.5 21.5 L20 17.5 L25 12.5 L27.5 13 L29 11.5 L20.5 3 L19 4.500 L19.500 7 L14.500 12 L10.500 11.500 Z" fill="#c8202f" stroke="#c8202f" strokeWidth="1.500" strokeLinejoin="round" />
+    <path d="M15.500 13 L20.500 8" stroke="#ee7a84" strokeWidth="1.800" strokeLinecap="round" />
+  </svg>
+);
+
 const SITES = [...UNPLACED_SITES, ...ALL_SITES];
 
 const Card = ({ site, title, detail, selected, dragging, badge, onOpen, onGrab, children }) => (
   <li
     className={`place-card${badge ? "" : " is-unplaced"}${selected ? " is-selected" : ""}${dragging ? " is-dragging" : ""}`}
-    onPointerDown={(e) => { if (!e.target.closest(".btn")) onGrab(e.nativeEvent, site.id); }}
+    onPointerDown={(e) => {
+      // taken by its pin, the pin's needle is what lands on the map; taken anywhere else, the pointer
+      const pin = e.target.closest(".place-card__pin")?.querySelector("svg").getBoundingClientRect();
+      onGrab(e.nativeEvent, site.id, pin && { x: pin.left + TIP.x, y: pin.top + TIP.y });
+    }}
   >
     <button type="button" className="place-card__main" onClick={onOpen}>
       <span className="place-card__title">{title}{badge && <span className="badge badge--normal">{badge}</span>}</span>
@@ -106,18 +120,17 @@ const PlacementLayout = () => {
                 <Card
                   key={s.id} site={s} title={pick(s.name)} selected={s.id === selectedId} dragging={drag?.id === s.id}
                   onOpen={() => { setSelectedId(s.id); visit(s.countryId, hint); }} onGrab={grab}
-                  detail={(
-                    <>
-                      <span className="muted small">{s.address}</span>
-                      {last && <span className="place-card__hint">{t("place.suggest")} {nameOf(s.countryId, hint)}</span>}
-                    </>
-                  )}
+                  detail={<span className="muted small">{s.address}</span>}
                 >
-                  {last && (
-                    <button type="button" className="btn btn--primary" onClick={() => { visit(s.countryId, hint); place(s.id, pointInside(last)); }}>
-                      {t("place.putIn", { where: pick(last.name) })}
-                    </button>
-                  )}
+                  {/* drag it, or press it to use the place the address names (the way in without a mouse) */}
+                  <button
+                    type="button" className="place-card__pin" disabled={!maps}
+                    title={last ? t("place.pinHint", { where: nameOf(s.countryId, hint) }) : t("place.howto")}
+                    aria-label={last ? t("place.putIn", { name: pick(s.name), where: nameOf(s.countryId, hint) }) : t("place.howto")}
+                    onClick={() => { if (last) { visit(s.countryId, hint); place(s.id, pointInside(last)); } }}
+                  >
+                    <PushPin />
+                  </button>
                 </Card>
               );
             })}
@@ -165,7 +178,7 @@ const PlacementLayout = () => {
       </section>
       {drag && (
         <div className={`place-ghost${drag.point ? "" : " is-off"}`} style={{ transform: `translate(${drag.x}px, ${drag.y}px)` }}>
-          <i />
+          <PushPin />
           <span>
             <b>{pick(dragged.name)}</b>
             {drag.point ? (maps ? spot(drag.point) : "") : t("place.offMap")}
