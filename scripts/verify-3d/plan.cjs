@@ -216,8 +216,6 @@ const btn = (name) => page.locator(".fp-tools").getByRole("button", { name, exac
   await field("機房寬").fill("6");
   await field("機房寬").press("Enter");
   await check("the room can't shrink under what stands in it", await until(async () => (await hint()).includes("放不下")));
-  await page.getByRole("tab", { name: "網路拓樸設定" }).click();
-  await check("the third tab says it is empty", (await page.getByRole("tabpanel").innerText()).includes("還沒有設計稿"));
 
   await check("no console errors", errs.length === 0, errs.slice(0, 3).join(" | "));
   await browser.close();

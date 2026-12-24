@@ -13,7 +13,8 @@
     "verify:hall": "node scripts/verify-3d/run.cjs hall",
     "verify:globe": "node scripts/verify-3d/run.cjs globe",
     "verify:place": "node scripts/verify-3d/run.cjs place",
-    "verify:plan": "node scripts/verify-3d/run.cjs plan"
+    "verify:plan": "node scripts/verify-3d/run.cjs plan",
+    "verify:topology": "node scripts/verify-3d/run.cjs topology"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

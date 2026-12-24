@@ -1,6 +1,6 @@
 // Draft and saved floor plans. Edits stay in the draft until Save; Cancel returns to the saved state.
 // Demo storage is this browser; a real app would load and save here instead.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { countChanges } from "./planMath";
 import { seedPlan, upgradePlan } from "./planData";
 
@@ -34,13 +34,6 @@ export const usePlans = () => {
     return true;
   };
   const cancel = () => setDraft({});
-
-  useEffect(() => {
-    if (!changes) return undefined;
-    const warn = (e) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changes]);
 
   return { planOf, setPlan, changes, save, cancel, savedAt: saved.at };
 };

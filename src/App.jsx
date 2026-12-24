@@ -5,6 +5,7 @@ import HallView from "./components/HallView";
 import RegionMap from "./region/RegionMap";
 import SettingsLayout from "./settings/SettingsLayout";
 import { usePlans } from "./plan/usePlans";
+import { useTopology } from "./topology/useTopology";
 import Icon from "./components/Icon";
 import WorldPanel from "./components/WorldPanel";
 import { Segmented, StatusBadge, SidePanel } from "./components/ui";
@@ -253,7 +254,16 @@ const App = () => {
   const [mode, setMode] = useState("2d");
   const [detail, setDetail] = useState(null);
   const [hallId, setHallId] = useState(null);
-  const plans = usePlans(); // here, so an unsaved draft survives switching layouts
+  // here, so unsaved drafts survive switching layouts
+  const plans = usePlans();
+  const topology = useTopology();
+  const unsaved = plans.changes + topology.changes > 0;
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
   const hallCtx = hallId ? findHall(hallId) : null;
   const setLayout = (v) => { writeLayout(v); setLayoutState(v); };
   // halls open the 3D room; racks open the detail panel
@@ -295,7 +305,7 @@ const App = () => {
         {layout === "A" && <LayoutA key="A" {...props} />}
         {layout === "B" && <LayoutB key="B" {...props} />}
         {layout === "C" && <LayoutC key="C" {...props} />}
-        {layout === "D" && <SettingsLayout key="D" plans={plans} />}
+        {layout === "D" && <SettingsLayout key="D" plans={plans} topology={topology} />}
       </main>
       <footer className="muted small footer">{t("footer")}</footer>
       <DetailPanel detail={detail} onClose={closeDetail} />

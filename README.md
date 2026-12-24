@@ -33,6 +33,7 @@ npm run verify:hall   # drives the 3D hall in a real browser (build first; see C
 npm run verify:globe  # same for the globe / 2D map, incl. "draws nothing when idle"
 npm run verify:place  # dragging sites onto the maps
 npm run verify:plan   # floor plan editor
+npm run verify:topology  # network topology editor
 ```
 
 ## How it works
