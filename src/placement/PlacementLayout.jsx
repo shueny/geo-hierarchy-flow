@@ -1,4 +1,4 @@
-// Layout D: the list of sites beside the map. Drag a site onto any spot of any map to place it.
+// Settings, first tab: the list of sites beside the map. Drag a site onto any spot of any map to place it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Globe, Legend, ModeToggle } from "../App";
 import { ALL_SITES, UNPLACED_SITES } from "../data/sites";
